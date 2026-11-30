@@ -127,6 +127,7 @@ class TestStoreRootReachesEveryStep:
         its neighbours stay under the manager's root.
         """
         elsewhere = tmp_path / "other_drive"
+        elsewhere.mkdir()  # a connected drive; a missing root stops the run
         variables = {
             "sst": {**_ENTRY, "local_folder": "sst"},
             "chl": {**_ENTRY, "local_folder": "chl", "store_root": str(elsewhere)},
@@ -417,3 +418,53 @@ class TestDownloaderIsClosed:
         manager.run()
 
         assert cls.return_value.close.call_count == 3
+
+
+# ---------------------------------------------------------------------------
+# Pre-flight: missing store root
+# ---------------------------------------------------------------------------
+
+
+class TestMissingStoreRoot:
+    """An absent store root (e.g. unplugged drive) stops the run before downloading."""
+
+    def test_missing_root_stops_before_download(self, tmp_path):
+        cfg = _make_config("sst", "h2ds")
+        manager, downloader_cls = _make_manager(cfg, tmp_path / "unplugged")
+
+        with (
+            patch("h2mare.pipeline_manager.Netcdf2Zarr") as MockConverter,
+            patch("h2mare.processing.compiler.Compiler") as MockCompiler,
+        ):
+            assert manager.run() is False
+
+        downloader_cls.assert_not_called()
+        MockConverter.assert_not_called()
+        MockCompiler.assert_not_called()
+
+    def test_missing_variable_folder_is_fine(self, tmp_path):
+        """Only the root must exist; a new variable's own folder is created on write."""
+        cfg = _make_config("sst", "h2ds")
+        manager, downloader_cls = _make_manager(cfg, tmp_path)
+        assert not (tmp_path / "sst").exists()
+
+        with patch("h2mare.pipeline_manager.Netcdf2Zarr"):
+            assert manager.run() is True
+
+        downloader_cls.assert_called_once()
+
+    def test_missing_h2ds_root_ignored_when_not_compiling(self, tmp_path):
+        """h2ds's own root only matters when compile/parquet will run."""
+        cfg = _make_config("sst", "h2ds")
+        cfg.variables["h2ds"].store_root = str(tmp_path / "unplugged")
+        manager, downloader_cls = _make_manager(cfg, tmp_path, no_compile=True)
+
+        with patch("h2mare.pipeline_manager.Netcdf2Zarr"):
+            assert manager.run() is True
+
+        downloader_cls.assert_called_once()
+
+        compiling, compiling_downloader = _make_manager(cfg, tmp_path)
+        with patch("h2mare.pipeline_manager.Netcdf2Zarr"):
+            assert compiling.run() is False
+        compiling_downloader.assert_not_called()
