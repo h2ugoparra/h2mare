@@ -548,7 +548,16 @@ class Compiler:
         ranges: list[DateRange] = []
         compiling: list[str] = []
         up_to_date: list[str] = []
-        for vkey, src_cov in self._source_coverage.items():
+        # The hole scan below reads values, not metadata, and logged nothing:
+        # on 2026-11-30 it ran 14 min in silence and looked like a hang.
+        t0 = time.perf_counter()
+        n = len(self._source_coverage)
+        logger.info(
+            f"Finding the days to compile: reading values over the last "
+            f"{_HOLE_LOOKBACK_DAYS} days of {n} variable(s) — can take minutes."
+        )
+        for i, (vkey, src_cov) in enumerate(self._source_coverage.items(), 1):
+            logger.info(f"[{i}/{n}] {vkey}: checking which days have data")
             h2ds_var_end = self._get_h2ds_var_end(vkey)
             var_start = (
                 h2ds_var_end + pd.Timedelta(days=1)
@@ -582,10 +591,12 @@ class Compiler:
         if compiling:
             logger.debug(f"Compiling: {', '.join(compiling)}")
 
+        elapsed = time.perf_counter() - t0
         if not ranges:
             # Benign no-op: nothing new to compile. Signal with None so the
             # caller can skip cleanly instead of raising (a scheduled run with
             # no new source data is success, not failure).
+            logger.info(f"Checked {n} variable(s) in {elapsed:.1f}s")
             return None
 
         inferred = DateRange(
@@ -594,7 +605,8 @@ class Compiler:
         )
         logger.info(
             f"Per-variable incremental range: "
-            f"{inferred.start.date()} → {inferred.end.date()}"
+            f"{inferred.start.date()} → {inferred.end.date()} "
+            f"(found in {elapsed:.1f}s)"
         )
         return inferred
 
