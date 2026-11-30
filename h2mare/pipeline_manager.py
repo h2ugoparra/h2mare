@@ -100,6 +100,15 @@ class PipelineManager:
                 )
             return False
 
+        if missing := self._missing_store_roots(variables):
+            for root, var_keys in missing.items():
+                logger.error(
+                    f"Store root {root} does not exist (needed by: "
+                    f"{', '.join(var_keys)}). Is the drive connected? Create the "
+                    f"directory first if this is a new store."
+                )
+            return False
+
         _failed = False
 
         for var_key in variables:
@@ -211,6 +220,35 @@ class PipelineManager:
         else:
             logger.success("Pipeline completed successfully.")
         return not _failed
+
+    def _missing_store_roots(self, variables: List[str]) -> dict[Path, List[str]]:
+        """
+        Store roots this run would write under that do not exist, with the
+        var_keys needing each.
+
+        Checked up front because downloads land on the local downloads dir and
+        succeed regardless: with the store drive unplugged, a run spent hours
+        downloading before every convert failed at its first mkdir, and the
+        compile step, seeing no stores, reported nothing to compile.
+
+        The root, not the variable's own folder, must exist: a new variable's
+        folder is created on its first write, but a missing root means the
+        storage is absent. ``h2ds`` is included when compile or parquet runs.
+        """
+        compiles = not (self.no_compile or self.no_convert or self.dry_run)
+        needed = [k for k in variables if k not in SYSTEM_VAR_KEYS]
+        if compiles:
+            needed.append("h2ds")
+
+        missing: dict[Path, List[str]] = {}
+        for var_key in needed:
+            var_config = self.app_config.variables.get(var_key)
+            if var_config is None:
+                continue  # reported (and skipped) by the main loop
+            root = store_root_for(var_config, self.store_root)
+            if not root.exists():
+                missing.setdefault(root, []).append(var_key)
+        return missing
 
     def _cleanup_empty_download_dirs(self) -> None:
         """
