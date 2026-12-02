@@ -173,6 +173,14 @@ class TestBBox:
         b = BBox(xmin=-10, ymin=30, xmax=20, ymax=50)
         assert b.area() == 30 * 20
 
+    def test_str_is_file_name_style(self):
+        assert str(BBox(-80.0, 0.0, 10.0, 70.0)) == "80W-10E-0N-70N"
+        assert str(BBox(-80.0, 0.0, 10.0, 70.0)) == BBox(-80, 0, 10, 70).to_label()
+
+    def test_str_keeps_fractional_bounds(self):
+        # A small study area must not collapse to one rounded point.
+        assert str(BBox(-12.375, -3.5, -12.1, -3.25)) == "12.38W-12.1W-3.5S-3.25S"
+
     def test_invalid_x(self):
         with pytest.raises(ValueError, match="xmin"):
             BBox(xmin=10, ymin=30, xmax=5, ymax=50)
