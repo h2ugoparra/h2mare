@@ -242,8 +242,8 @@ class TestNothingToDownloadMessage:
         assert self._run(dl, "1994-01-01", "1994-01-31", rep, None) is False
 
         text = "".join(messages)
-        assert "up to date" not in text
-        assert "WARNING|'sst': requested 1994-01-01 to 1994-01-31" in text
+        assert "up to date" not in text.lower()
+        assert "WARNING|Requested 1994-01-01 to 1994-01-31" in text
         assert "REP 2022-06-01 to 2026-09-25" in text
 
     def test_gap_between_rep_and_nrt_warns(self, dl, messages):
@@ -252,7 +252,7 @@ class TestNothingToDownloadMessage:
         assert self._run(dl, "2021-03-01", "2021-03-31", rep, nrt) is False
 
         text = "".join(messages)
-        assert "up to date" not in text
+        assert "up to date" not in text.lower()
         assert "NRT 2022-01-01 to 2025-06-30" in text
 
     def test_nrt_not_available_is_logged_once(self, dl_no_nrt):
@@ -275,7 +275,7 @@ class TestNothingToDownloadMessage:
         )
 
         text = "".join(messages)
-        assert "INFO|'sst' is already up to date" in text
+        assert "INFO|Up to date" in text
         assert "2025-06-30" in text
         assert "WARNING" not in text
 

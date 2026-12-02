@@ -198,7 +198,7 @@ def safe_move_files(
                     dest_path.unlink()
 
                 logger.debug(
-                    f"Moving {path} -> {dest_path} (exists={dest_path.exists()})"
+                    f"Moving {path} → {dest_path} (exists={dest_path.exists()})"
                 )
                 shutil.move(path, dest_path)
                 break

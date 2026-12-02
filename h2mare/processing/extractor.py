@@ -31,7 +31,11 @@ from h2mare.storage.xarray_helpers import select_depth_levels
 from h2mare.storage.zarr_catalog import ZarrCatalog
 from h2mare.types import BBox, DateRange, ReadFrom
 from h2mare.utils.datetime_utils import end_of_day
-from h2mare.utils.logging import configure_extraction_logging, log_time
+from h2mare.utils.logging import (
+    configure_extraction_logging,
+    format_duration,
+    log_time,
+)
 from h2mare.utils.paths import static_layer_path, store_root_for
 from h2mare.utils.spatial import sel_padded_bbox
 
@@ -483,7 +487,7 @@ def warn_on_subdaily_store(var_key: str, var_config, ds: xr.Dataset) -> None:
 
     units = {str(v): ds[v].attrs.get("units", "?") for v in ds.data_vars}
     logger.warning(
-        f"[{var_key}] hourly store: each sample snaps to the nearest hour and "
+        f"Hourly store: each sample snaps to the nearest hour and "
         f"returns that instantaneous value, NOT a daily aggregate. Units are "
         f"the raw source's and may differ from the daily store: {units}"
     )
@@ -1046,7 +1050,8 @@ class Extractor:
 
         if not bounds.overlaps(store_bbox):
             logger.warning(
-                f"Data input bbox does not overlap with store data for {catalog.var_key}"
+                f"Data input bbox does not overlap with store data for "
+                f"{catalog.var_key.upper()}"
             )
 
         start_date = pd.to_datetime(max(start, start_store))
@@ -1062,13 +1067,13 @@ class Extractor:
             clipped = dates[dates < start_store]
             logger.warning(
                 f"{label}: {len(clipped)} date(s) before {scope} coverage clipped "
-                f"({clipped.min().date()} -> {clipped.max().date()} | {scope} starts {start_store.date()})"
+                f"({clipped.min().date()} → {clipped.max().date()} | {scope} starts {start_store.date()})"
             )
         if end > end_store:
             clipped = dates[dates > end_store]
             logger.warning(
                 f"{label}: {len(clipped)} date(s) after {scope} coverage clipped "
-                f"({clipped.min().date()} -> {clipped.max().date()} | {scope} ends {end_store.date()})"
+                f"({clipped.min().date()} → {clipped.max().date()} | {scope} ends {end_store.date()})"
             )
 
         return sorted(dates[(dates >= start_date) & (dates <= end_date)])
@@ -1155,10 +1160,10 @@ class Extractor:
         data_resolved = self._subset_to_coverage(dates_resolved)
         bounds = self._define_bbox(data_resolved)
 
-        logger.info(f"Extracting {var_key} data from {vr_catalog.store_root}")
+        logger.info(f"Extracting from {vr_catalog.store_root}")
         logger.info(
             f"{data_resolved.shape[0]} samples | "
-            f"{min(dates_resolved).date()} -> {max(dates_resolved).date()} | "
+            f"{min(dates_resolved).date()} → {max(dates_resolved).date()} | "
             f"{bounds}"
         )
 
@@ -1206,7 +1211,7 @@ class Extractor:
             # day-of-year climatology has no hourly value to give — so each
             # sample takes the value for the day it falls in.
             logger.warning(
-                f"[{var_key}] {sorted(from_compiled)} are not in the native "
+                f"{sorted(from_compiled)} are not in the native "
                 f"store: this variable converts hourly, so they are derived at "
                 f"compile time. Reading them from the compiled store and "
                 f"broadcasting each day's value across that day's samples."
@@ -1355,20 +1360,20 @@ class Extractor:
         # already been told, in terms of the specific variables involved.
         if self.input_is_subdaily and self.read_from == "compiled":
             logger.warning(
-                f"[{var_key}] read_from='compiled' and the compiled store is "
-                f"daily: sub-daily samples take the value for the day they fall "
-                f"in, not the value for their hour."
+                "read_from='compiled' and the compiled store is "
+                "daily: sub-daily samples take the value for the day they fall "
+                "in, not the value for their hour."
             )
         data_resolved["time"] = data_resolved["time"].dt.normalize()
         bounds = self._define_bbox(data_resolved)
 
         logger.info(
-            f"Extracting {var_key} data from the compiled "
-            f"{self._compiled_var_key} at {catalog.store_root}"
+            f"Extracting from the compiled {self._compiled_var_key.upper()} at "
+            f"{catalog.store_root}"
         )
         logger.info(
             f"{data_resolved.shape[0]} samples | "
-            f"{min(dates_resolved).date()} -> {max(dates_resolved).date()} | "
+            f"{min(dates_resolved).date()} → {max(dates_resolved).date()} | "
             f"{bounds}"
         )
 
@@ -1558,7 +1563,7 @@ class Extractor:
             outcome = (
                 f"input={self.input_label} → output={out_label}, "
                 f"{len(df_processed)} rows × {n_new} new column(s) "
-                f"in {time.perf_counter() - t0:.1f}s"
+                f"in {format_duration(time.perf_counter() - t0)}"
             )
             if all_succeeded:
                 logger.success(f"Extraction complete: {outcome}")
@@ -1627,7 +1632,7 @@ class Extractor:
 
         for var_key, vars_ in var_dict.items():
             if var_key in completed_keys:
-                logger.info(f"Skipping {var_key}: already extracted.")
+                logger.info(f"Skipping {var_key.upper()}: already extracted.")
                 continue
 
             t0 = time.perf_counter()
@@ -1640,7 +1645,7 @@ class Extractor:
                     result = result.drop(columns=_COORD_COLS, errors="ignore")
                     if result.index.duplicated().any():
                         logger.warning(
-                            f"Duplicate index values in '{var_key}' result — keeping first occurrence."
+                            "Duplicate index values in the result — keeping first occurrence."
                         )
                         result = result[~result.index.duplicated(keep="first")]
 
@@ -1659,7 +1664,7 @@ class Extractor:
                     ]
                     if stale:
                         logger.warning(
-                            f"'{var_key}' is already in the checkpoint but was not "
+                            "Already in the checkpoint but not "
                             f"recorded as done — the previous run was interrupted "
                             f"mid-checkpoint. Replacing {stale} with the fresh values."
                         )
@@ -1678,23 +1683,23 @@ class Extractor:
                     _save_completed_keys(tmp_path, completed_keys, fingerprint)
                     logger.debug(f"Checkpoint saved to {tmp_path}")
 
-                    logger.success(
-                        f"{var_key}: {len(result)} row(s), "
+                    logger.info(
+                        f"Extracted {len(result)} row(s), "
                         f"{result.shape[1]} column(s) "
-                        f"in {time.perf_counter() - t0:.1f}s"
+                        f"in {format_duration(time.perf_counter() - t0)}"
                     )
 
             except Exception as e:
-                logger.opt(exception=True).error(f"Error processing '{var_key}': {e}")
+                logger.opt(exception=True).error(
+                    f"Error processing {var_key.upper()}: {e}"
+                )
                 all_succeeded = False
                 continue
 
-        logger.info("=" * 60)
-        logger.info("  Number of null values per variable:")
+        logger.info("Null values per variable:")
         result_cols = [c for c in df_processed.columns if c not in self.data.columns]
         for line in null_summary_lines(df_processed, result_cols):
             logger.info(line)
-        logger.info("=" * 60)
 
         if all_succeeded:
             tmp_path.unlink(missing_ok=True)
@@ -1943,7 +1948,7 @@ class Extractor:
         # whichever var_key produced it. The path carries the file name rather
         # than stopping at the root, since the layer decides which file is read.
         # There is no date range to report in its place; the layer is static.
-        logger.info(f"Extracting {vkey} data from layer {layer!r}: {data_path}")
+        logger.info(f"Extracting from layer {layer!r}: {data_path}")
         logger.info(f"{data.shape[0]} samples | static, no time axis | {bounds}")
 
         # Native layers are spatially-tiled Zarr stores, the 0.25° layer is
@@ -1965,7 +1970,7 @@ class Extractor:
 
         if not bounds.overlaps(BBox.from_dataset(ds)):
             logger.warning(
-                f"Data input bbox does not overlap with store data for {vkey}"
+                f"Data input bbox does not overlap with store data for {vkey.upper()}"
             )
 
         if self.input_type == "shp":
@@ -2039,7 +2044,7 @@ class Extractor:
             )
 
         if requested is None or (var_key in requested and var_key not in store_vars):
-            logger.info(f"[{var_key}] slicing at depth levels {levels}")
+            logger.info(f"Slicing at depth levels {levels}")
             return select_depth_levels(ds, levels, var_key)
 
         needed: list[str] = []
@@ -2057,7 +2062,7 @@ class Extractor:
                 needed.append(parent)
 
         needed_levels = {v: lv for v, lv in levels.items() if v in needed}
-        logger.info(f"[{var_key}] slicing at depth levels {needed_levels}")
+        logger.info(f"Slicing at depth levels {needed_levels}")
         sliced = select_depth_levels(ds[needed], needed_levels, var_key)
 
         available = [str(v) for v in sliced.data_vars]
@@ -2135,7 +2140,7 @@ class Extractor:
             ]
             logger.info(
                 f"No variables provided. Using all key variables from config: "
-                f"{all_var_keys}"
+                f"{', '.join(k.upper() for k in all_var_keys)}"
             )
             return {k: None for k in all_var_keys}
 

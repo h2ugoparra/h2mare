@@ -403,7 +403,7 @@ class Settings:
             unknown_fields = set(entry) - _VAR_FIELDS
             if unknown_fields:
                 logger.warning(
-                    f"config.yaml variable '{var_key}' has unrecognised key(s): "
+                    f"config.yaml variable {var_key.upper()} has unrecognised key(s): "
                     f"{sorted(unknown_fields)} — these will be ignored."
                 )
 

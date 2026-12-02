@@ -123,7 +123,7 @@ on write; `idx.plot` is a `cached_property` invalidated after `add_data()`.
 spatial tiles; what extraction/`Extractor` reads) or `"map"` (space-contiguous, time pinned to `map_time_chunk`,
 default 14; what interactive maps read). Both fill the 32 MB budget along the axis read *contiguously* and minimize
 the axis indexed *into* — the asymmetry is deliberate (don't budget-fill time in `map`, it would force a single-day
-viz read to decompress many unwanted days). It logs the resulting layout/shape/size on every call.
+viz read to decompress many unwanted days). It logs the resulting layout/shape/size on every call, at DEBUG.
 
 `export_map_zarr` (`format_converters/zarr_map_export.py`) rewrites a per-period store into a map-chunked **sibling**
 (`h2ds` → `h2ds_map`; or any `var_key` / config-free `source_root`). It's a pure projection: lazy split-rechunk,
@@ -144,7 +144,11 @@ conventional commits, branch protection. Only these two are additional here:
 
 ## Coding Rules
 
-- **Logging** — use `loguru` (`from loguru import logger`), not stdlib `logging`
+- **Logging** — use `loguru` (`from loguru import logger`), not stdlib `logging`. Messages don't repeat their
+  var_key: the `var` column (set by `logger.contextualize(var=...)`, shown upper-case in file and console) carries
+  it — except in worker threads, which don't inherit the scope. A var_key named in a message is `.upper()`. Any
+  line reporting elapsed time is INFO or above and uses `utils/logging.py::format_duration` (DEBUG never reaches
+  `pipeline.log`); SUCCESS is for a stage's closing line only. Arrows are `→`, bboxes print via `str(BBox)`, no emoji.
 - **Paths** — always access paths via `settings.*`; never hardcode
 - **`.env`** — `STORE_ROOT` (required); `AVISO_FTP_SERVER`, `AVISO_USERNAME`, `AVISO_PASSWORD` (required for AVISO variables); `H2MARE_ROOT` (optional, overrides project root detection); `H2MARE_MAX_WORKERS` (optional ceiling on the *process* pools — fronts, eddies; resolved by `utils/parallel.py::resolve_n_workers`, which also caps them by CPU count. The thread pools are not capped: they wait on I/O)
 - **Types** — use `DateRange`, `BBox`, `DateLike` from `h2mare/types.py`; no raw tuples. Accept plain tuples in public APIs and construct the named type internally.

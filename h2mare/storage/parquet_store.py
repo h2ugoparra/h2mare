@@ -297,9 +297,13 @@ class ParquetStore:
         if not self.column_groups:
             logger.warning(f"Missing variables in new data, written as null: {names}")
         else:
-            logger.warning(
-                f"Lagging behind the write window, written as null: {names} — "
-                "backfilled automatically once their source catches up."
+            # INFO: a source behind the others is the ordinary state of a daily
+            # run (provider lag; seapodym publishes a year at a time), and it
+            # heals itself. As a WARNING it was on every run.
+            logger.info(
+                f"Lagging behind the write window, written as null: "
+                f"{', '.join(n.upper() for n in names)} — backfilled automatically "
+                "once their source catches up."
             )
 
     def _align_to_schema(

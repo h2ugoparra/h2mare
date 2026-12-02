@@ -23,6 +23,7 @@ from h2mare.storage import split_time_range
 from h2mare.storage.coverage import resolve_date_range
 from h2mare.types import DateLike, DateRange, DownloadTask, FilePeriod
 from h2mare.utils.datetime_utils import end_of_day
+from h2mare.utils.logging import format_duration
 
 
 def download_subset(
@@ -315,7 +316,7 @@ class CMEMSDownloader(BaseDownloader):
         if end >= last_step_of_day:
             return day
         logger.info(
-            f"[{self.var_key}] {day.date()} is still being published "
+            f"{day.date()} is still being published "
             f"(last stamp {end}); holding it back until it is complete."
         )
         return max(day - pd.Timedelta(days=1), start.normalize())
@@ -447,7 +448,7 @@ class CMEMSDownloader(BaseDownloader):
             self.var_key, start=start_date, end=end_date
         )
         if requested_range is None:
-            logger.info(f"'{self.var_key}' is already up to date — skipping.")
+            logger.info("Up to date — skipping.")
             return False
 
         # Create download tasks
@@ -493,7 +494,7 @@ class CMEMSDownloader(BaseDownloader):
         logger.success(
             f"Download complete: {len(tasks)} task(s) "
             f"({requested_range.start.date()} → {requested_range.end.date()}) "
-            f"in {time.perf_counter() - t0:.1f}s"
+            f"in {format_duration(time.perf_counter() - t0)}"
         )
         return True
 

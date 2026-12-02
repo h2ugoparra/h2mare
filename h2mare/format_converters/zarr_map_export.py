@@ -88,7 +88,7 @@ def export_map_zarr(
         raise FileNotFoundError(f"No .zarr files found under {src_dir}")
 
     logger.info(
-        f"Map-export: {len(src_files)} file(s) from {src_dir} -> {dst_dir} "
+        f"Map-export: {len(src_files)} file(s) from {src_dir} → {dst_dir} "
         f"(map_time_chunk={map_time_chunk})"
     )
 
@@ -99,7 +99,7 @@ def export_map_zarr(
             logger.info(f"Skip (exists): {dst.name}")
             continue
 
-        logger.info(f"Rechunking {src.name} -> map layout")
+        logger.info(f"Rechunking {src.name} → map layout")
         ds = xr.open_zarr(src, consolidated=False)
         try:
             ds = chunk_dataset(
@@ -129,7 +129,7 @@ def export_map_zarr(
             shutil.rmtree(dst)
         tmp.replace(dst)
         written.append(dst)
-        logger.success(f"Wrote {dst.name}")
+        logger.info(f"Wrote {dst.name}")
 
-    logger.success(f"Map-export complete: {len(written)} file(s) -> {dst_dir}")
+    logger.success(f"Map-export complete: {len(written)} file(s) → {dst_dir}")
     return written

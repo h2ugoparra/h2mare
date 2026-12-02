@@ -795,7 +795,7 @@ class TestRunIncremental:
         # writes. Checked for *not* being the completion line, which used to be
         # the only place the phrase appeared and would otherwise satisfy a
         # count on its own.
-        headers = [m for m in messages if m.startswith("Zarr → Parquet conversion for")]
+        headers = [m for m in messages if m.startswith("Zarr → Parquet conversion →")]
         assert len(headers) == 1
         assert "complete" not in headers[0]
 
@@ -823,16 +823,16 @@ class TestRunIncremental:
         finally:
             logger.remove(sink)
 
-        header = [m for m in messages if m.startswith("Zarr → Parquet conversion for")]
+        # The variable is the log's `var` column (H2DS), not repeated here.
+        header = [m for m in messages if m.startswith("Zarr → Parquet conversion →")]
         assert len(header) == 1
-        assert "'H2DS'" in header[0]
         assert str(z.parquet_root) in header[0], (
             "the destination is stated nowhere else"
         )
 
-        closing = [m for m in messages if m.startswith("Conversion complete for")]
+        closing = [m for m in messages if m.startswith("Parquet conversion complete")]
         assert len(closing) == 1
-        assert re.search(r"in \d+\.\d+s\.$", closing[0]), (
+        assert re.search(r"in (\d+\.\d+s|\d+m \d\ds|\d+h \d\dm \d\ds)$", closing[0]), (
             f"no elapsed time in the closing line: {closing[0]!r}"
         )
         # The header phrase is not repeated by the closing line.

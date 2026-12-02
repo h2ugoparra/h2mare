@@ -689,7 +689,7 @@ def plot_records_on_field(
     """
     if var is None:
         var = _default_var_for(var_key)
-        logger.info(f"var not set; plotting '{var}' for '{var_key}'.")
+        logger.info(f"var not set; plotting '{var}' for {var_key.upper()}.")
 
     depth_slice = _native_depth_slice(var, var_key) if read_from != "compiled" else None
     open_var = depth_slice[0] if depth_slice else var
@@ -719,7 +719,7 @@ def plot_records_on_field(
             # original message: it lists every date the file does hold, which is
             # a year of them.
             logger.warning(
-                f"[{cat.var_key}] no data for {pd.to_datetime(date).date()}; "  # type: ignore[arg-type]
+                f"{cat.var_key.upper()}: no data for {pd.to_datetime(date).date()}; "  # type: ignore[arg-type]
                 f"skipping this record."
             )
             continue

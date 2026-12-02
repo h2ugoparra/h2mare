@@ -176,7 +176,7 @@ def parquet(
             variables.extend(v2c)
 
         logger.info(
-            f"add-var: merging {variables} into h2ds Parquet under {parquet_base}"
+            f"add-var: merging {variables} into H2DS Parquet under {parquet_base}"
         )
         try:
             with logger.contextualize(var="h2ds"):
@@ -224,13 +224,13 @@ def parquet(
                 if parquet_backup:
                     converter.sync_data(remote_root=parquet_backup_dir)
         except ValueError as e:
-            logger.error(f"Skipping '{key}': {e}")
+            logger.error(f"Skipping {key.upper()}: {e}")
             failed.append(key)
             continue
 
     if failed:
         logger.warning(
             f"Parquet conversion failed for {len(failed)} of {len(keys)} "
-            f"variable(s): {', '.join(failed)}."
+            f"variable(s): {', '.join(k.upper() for k in failed)}."
         )
         raise typer.Exit(code=1)

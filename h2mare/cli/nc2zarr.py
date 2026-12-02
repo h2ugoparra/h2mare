@@ -105,12 +105,14 @@ def convert(
     for var in var_keys:
         var_config = get_settings().app_config.variables.get(var)
         if var_config is None:
-            logger.error(f"Unknown variable key '{var}' — skipping. Check config.yaml.")
+            logger.error(
+                f"Unknown variable key {var.upper()} — skipping. Check config.yaml."
+            )
             continue
 
         in_dir = base_dir / var_config.local_folder
         with logger.contextualize(var=var):
-            logger.info(f"Converting '{var}' from {in_dir}")
+            logger.info(f"Converting {var.upper()} from {in_dir}")
             Netcdf2Zarr(var, download_root=in_dir).run(start_date, end_date)
 
 

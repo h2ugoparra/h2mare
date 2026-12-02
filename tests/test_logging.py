@@ -19,7 +19,10 @@ class TestVarContextColumn:
 
     def test_contextualize_fills_var_column(self):
         captured: list[str] = []
-        logger.configure(extra={"var": "-"})  # mirrors configure_logging
+        # A no-op patcher: another test's configure_*logging may have left the
+        # upper-casing one installed, and this one is about the column alone.
+        # (patcher=None would mean "leave it as it is".)
+        logger.configure(extra={"var": "-"}, patcher=lambda record: None)
         sink_id = logger.add(captured.append, format=LOG_FILE_FORMAT)
         try:
             logger.info("outside any scope")
@@ -176,7 +179,7 @@ class TestVarUpperCase:
                 logger.info("scoped")
         finally:
             logger.remove(sink_id)
-            logger.configure(patcher=None)
+            logger.configure(patcher=lambda record: None)
 
         assert "| ATM-INSTANTE" in next(line for line in captured if "scoped" in line)
 

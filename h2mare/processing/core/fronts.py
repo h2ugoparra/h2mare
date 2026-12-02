@@ -42,6 +42,7 @@ from scipy.ndimage import (
 
 from h2mare import get_settings
 from h2mare.models import BOAFrontSpec
+from h2mare.utils.logging import format_duration
 from h2mare.utils.parallel import resolve_n_workers
 from h2mare.utils.spatial import haversine_min_distance_kdtree
 
@@ -258,7 +259,7 @@ def clear_staging(var_key: str) -> int:
     if not root.exists():
         return 0
     staged = len(list(root.glob(f"*{_STAGE_SUFFIX}")))
-    logger.debug(f"[{var_key}] Removing front staging {root.name} ({staged} layer(s))")
+    logger.debug(f"Removing front staging {root.name} ({staged} layer(s))")
     shutil.rmtree(root, ignore_errors=True)
     return staged
 
@@ -421,7 +422,7 @@ class FrontProcessor:
         staged_src = xr.open_zarr(source_stage, consolidated=False)
 
         logger.info(
-            f"[{self.var_key}] BOA front detection for {self.name}: {len(times)} "
+            f"BOA front detection for {self.name}: {len(times)} "
             f"day(s), threshold {self.spec.threshold}, {self.n_workers} workers"
         )
         worker = partial(
@@ -445,9 +446,9 @@ class FrontProcessor:
             staged_src.close()
             shutil.rmtree(source_stage, ignore_errors=True)
 
-        logger.success(
-            f"[{self.var_key}] {self.name}: {len(times)} day(s) in "
-            f"{time.perf_counter() - t0:.1f}s"
+        logger.info(
+            f"BOA front detection for {self.name}: {len(times)} day(s) in "
+            f"{format_duration(time.perf_counter() - t0)}"
         )
         return self._open_staged(layer_stage, src)
 
@@ -473,9 +474,9 @@ class FrontProcessor:
                 consolidated=False,
                 encoding={self.name: {"chunks": _stage_chunks(block[self.name])}},
             )
-        logger.debug(
-            f"[{self.var_key}] {self.name} {batch[0]:%Y-%m}: {len(batch)} day(s) "
-            f"detected and staged in {time.perf_counter() - t0:.1f}s"
+        logger.info(
+            f"{self.name} {batch[0]:%Y-%m}: {len(batch)} day(s) "
+            f"detected and staged in {format_duration(time.perf_counter() - t0)}"
         )
 
     def _open_staged(self, layer_stage: Path, src: xr.DataArray) -> xr.DataArray:
