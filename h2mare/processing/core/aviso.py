@@ -39,6 +39,7 @@ from h2mare.storage.zarr_catalog import ZarrCatalog
 from h2mare.types import BBox, DateLike, DateRange, FilePeriod
 from h2mare.utils.datetime_utils import normalize_date
 from h2mare.utils.files_io import filter_raw_files
+from h2mare.utils.logging import format_duration
 from h2mare.utils.parallel import resolve_n_workers
 from h2mare.utils.paths import resolve_download_path, resolve_store_path
 from h2mare.utils.spatial import (
@@ -270,7 +271,7 @@ class EDDIESProcessor:
             n_workers or self.var_config.n_workers, DEFAULT_N_WORKERS, self.var_key
         )
 
-        logger.info("Starting eddies processing")
+        logger.debug("Starting eddies processing")
         self._clear_stale_staging()
 
         step = 1 / (self.var_config.cells_per_degree or DEFAULT_CELLS_PER_DEGREE)
@@ -282,8 +283,7 @@ class EDDIESProcessor:
 
         if not requested_ranges:
             logger.info(
-                f"[{self.var_key}] No downloaded file overlaps the requested range "
-                "— nothing to convert"
+                "No downloaded file overlaps the requested range — nothing to convert"
             )
             return
 
@@ -380,9 +380,9 @@ class EDDIESProcessor:
                 # One line per period, like front detection's: the per-month
                 # lines below it are debug, so an ordinary run reports what it
                 # converted and how long the period took, not its bookkeeping.
-                logger.success(
-                    f"[{self.var_key}] {period_dates[0]:%Y}: {n_written} "
-                    f"day(s) in {time.perf_counter() - t0:.1f}s"
+                logger.info(
+                    f"{period_dates[0]:%Y}: {n_written} day(s) in "
+                    f"{format_duration(time.perf_counter() - t0)}"
                 )
         finally:
             shutil.rmtree(stage, ignore_errors=True)
@@ -401,9 +401,7 @@ class EDDIESProcessor:
         period file.
         """
         for leftover in self.catalog.store_root.glob(f".{self.var_key}_*.zarr.stage"):
-            logger.warning(
-                f"[{self.var_key}] Removing {leftover.name}, left by an interrupted run"
-            )
+            logger.warning(f"Removing {leftover.name}, left by an interrupted run")
             shutil.rmtree(leftover, ignore_errors=True)
 
     def _submit_batch(
@@ -474,13 +472,12 @@ class EDDIESProcessor:
                 },
             )
         del parts, batch
-        # Debug: a year is twelve of these, and the period's own SUCCESS line
-        # is what a run needs to see. Turn them up when a period is slow and
-        # the question is which half — the pool or the staging write — is.
-        logger.debug(
-            f"[{self.var_key}] {batch_dates[0]:%Y-%m}: collected "
-            f"{len(batch_dates)} days in {t_collect:.1f}s, merged and staged "
-            f"in {time.perf_counter() - t0 - t_collect:.1f}s"
+        # INFO, like every timed line: when a period is slow, this says which
+        # half — the pool or the staging write — it was.
+        logger.info(
+            f"{batch_dates[0]:%Y-%m}: collected {len(batch_dates)} days in "
+            f"{format_duration(t_collect)}, merged and staged in "
+            f"{format_duration(time.perf_counter() - t0 - t_collect)}"
         )
         return True
 
@@ -503,7 +500,7 @@ class EDDIESProcessor:
             shown = ", ".join(f"{d:%Y-%m-%d}" for d in empty[:10])
             more = f" and {len(empty) - 10} more" if len(empty) > 10 else ""
             logger.warning(
-                f"[{eddy_type_str}] {len(empty)} day(s) with no observations in "
+                f"{eddy_type_str.upper()}: {len(empty)} day(s) with no observations in "
                 f"the atlas, not written: {shown}{more}"
             )
         if not daily:
@@ -626,7 +623,7 @@ class EDDIESProcessor:
         manifest = self._read_manifest()
         if not manifest:
             logger.debug(
-                f"[{self.var_key}] No download manifest in {self.download_root}; "
+                f"No download manifest in {self.download_root}; "
                 "skipping provenance for this period"
             )
             return
@@ -639,7 +636,7 @@ class EDDIESProcessor:
 
         if records:
             logger.debug(
-                f"[{self.var_key}] Wrote provenance to {zarr_path.name}: "
+                f"Wrote provenance to {zarr_path.name}: "
                 + ", ".join(
                     f"{r['dataset_type']} {r['start_date']}..{r['end_date']}"
                     for r in records
@@ -673,7 +670,7 @@ class EDDIESProcessor:
                 lon = ds.coords["lon"].values
         except Exception as e:
             logger.warning(
-                f"[{self.var_key}] Could not read the store grid ({e}); "
+                f"Could not read the store grid ({e}); "
                 "falling back to the configured bbox"
             )
             return None
@@ -681,7 +678,7 @@ class EDDIESProcessor:
         for name, values in (("lat", lat), ("lon", lon)):
             if _is_degenerate_axis(values):
                 logger.error(
-                    f"[{self.var_key}] Store grid has a degenerate {name} axis "
+                    f"Store grid has a degenerate {name} axis "
                     f"({values.size} points with near-duplicate values) in "
                     f"{Path(path).name}. Falling back to the configured bbox; "
                     "that file was written on a unioned grid and needs "
@@ -755,7 +752,7 @@ class EDDIESProcessor:
             window = self._resolve_date_range(download_range, start_date, end_date)
             if window is None:
                 logger.debug(
-                    f"[{self.var_key}] {path.name} ({download_range}) does not "
+                    f"{path.name} ({download_range}) does not "
                     "overlap the requested range — skipping"
                 )
                 continue
@@ -802,13 +799,13 @@ class EDDIESProcessor:
             start = max(window.start, pd.Timestamp(end) + pd.Timedelta(days=1))
             if start > window.end:
                 logger.debug(
-                    f"[{self.var_key}] {path.name} fully covered by reprocessed "
+                    f"{path.name} fully covered by reprocessed "
                     f"data (rep ends {pd.Timestamp(end).date()}) — skipping"
                 )
                 continue
             if start != window.start:
                 logger.info(
-                    f"[{self.var_key}] {path.name}: deferring to reprocessed data, "
+                    f"{path.name}: deferring to reprocessed data, "
                     f"converting from {start.date()} instead of {window.start.date()}"
                 )
             out[path] = DateRange(start, window.end)

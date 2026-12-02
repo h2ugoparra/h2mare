@@ -271,7 +271,8 @@ class TestChunkDatasetMapLayout:
 
         ds = _make_ds(n_time=30, n_lat=50, n_lon=60)
         messages: list[str] = []
-        sink_id = logger.add(lambda m: messages.append(str(m)), level="INFO")
+        # DEBUG: it is logged on every write and only matters when tuning.
+        sink_id = logger.add(lambda m: messages.append(str(m)), level="DEBUG")
         try:
             chunk_dataset(ds, layout="map")
         finally:
@@ -695,4 +696,4 @@ class TestNearestDepth:
             coords={"depth": self._AXIS, "lat": [0.0, 1.0]},
         )
         msgs = self._warnings(lambda: select_depth_levels(ds, {"thetao": [5000]}, "t4"))
-        assert len(msgs) == 1 and "[t4] thetao" in msgs[0]
+        assert len(msgs) == 1 and "T4 thetao" in msgs[0]

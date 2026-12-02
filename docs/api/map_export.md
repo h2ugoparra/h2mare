@@ -127,8 +127,9 @@ chunk_dataset(ds, layout="timeseries")          # default — extraction
 chunk_dataset(ds, layout="map", map_time_chunk=14)   # display
 ```
 
-`chunk_dataset` logs the resulting layout, chunk shape and size for **every**
-dataset that passes through it (convert, compile, and this export), e.g.:
+`chunk_dataset` logs the resulting layout, chunk shape and size at DEBUG for
+**every** dataset that passes through it (convert, compile, and this export) —
+set `H2MARE_LOG_LEVEL=DEBUG` to see it — e.g.:
 
 ```
 chunk_dataset: layout='map' chunk {'time': 14, 'lat': 280, 'lon': 360} ~5.38 MB (float32, e.g. 'sst')

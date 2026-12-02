@@ -35,6 +35,7 @@ from h2mare.storage.zarr_catalog import ZarrCatalog
 from h2mare.types import BBox, DateLike, DateRange, FilePeriod
 from h2mare.utils.datetime_utils import normalize_date
 from h2mare.utils.files_io import mirror_tree
+from h2mare.utils.logging import format_duration
 from h2mare.utils.paths import store_root_for
 from h2mare.utils.spatial import GridBuilder
 from h2mare.validators import validate_file_period, validate_var_key
@@ -206,9 +207,7 @@ class Compiler:
                 ``<local_folder>`` sub-directory. Defaults to local_store_root.
         """
         t0 = time.perf_counter()
-        logger.info(
-            f"Initializing Zarr compilation for variable key: {self.var_key.upper()}"
-        )
+        logger.debug("Compiling the per-variable stores")
 
         # Reconcile any interrupted h2ds write before gap detection reads the
         # store (restore a stranded backup, discard a half-written temp).
@@ -243,9 +242,8 @@ class Compiler:
         written_paths: list[Path] = []
 
         for i, chunk in enumerate(chunks, 1):
-            logger.info(
-                f"Chunk {i}/{len(chunks)}: {chunk.start.date()} -> {chunk.end.date()}"
-            )
+            counter = f" ({i}/{len(chunks)})" if len(chunks) > 1 else ""
+            logger.info(f"Compiling {chunk.start.date()} → {chunk.end.date()}{counter}")
 
             datasets = []
             # var_key -> the source datasets that delivered this chunk's dates.
@@ -269,8 +267,8 @@ class Compiler:
 
             if not datasets:
                 logger.warning(
-                    f"No datasets collected for chunk {i}: "
-                    f"Period: {chunk.start} -> {chunk.end} — Skipping."
+                    f"No datasets collected for {chunk.start.date()} → "
+                    f"{chunk.end.date()} — skipping."
                 )
                 continue
 
@@ -300,9 +298,7 @@ class Compiler:
                         f"Could not write compiled provenance for {path.name}: {e}"
                     )
 
-            logger.success(
-                f"Finished period {chunk.start.date()} -> {chunk.end.date()}"
-            )
+            logger.debug(f"Finished {chunk.start.date()} → {chunk.end.date()}")
 
         self.catalog.refresh()
 
@@ -314,7 +310,7 @@ class Compiler:
         logger.success(
             f"Compile complete: {len(written_paths)}/{len(chunks)} chunk(s) written "
             f"({requested_range.start.date()} → {requested_range.end.date()}) "
-            f"in {time.perf_counter() - t0:.1f}s"
+            f"in {format_duration(time.perf_counter() - t0)}"
         )
 
     def _build_base_grid(self) -> xr.Dataset:
@@ -377,7 +373,9 @@ class Compiler:
             if cov is not None:
                 result[vkey] = cov
             else:
-                logger.warning(f"No source coverage found for '{vkey}' — skipping.")
+                logger.warning(
+                    f"No source coverage found for {vkey.upper()} — skipping."
+                )
         return result
 
     def _read_source_coverage(self, var_key: str) -> Optional[DateRange]:
@@ -396,7 +394,7 @@ class Compiler:
             )
             return catalog.get_time_coverage()
         except Exception as e:
-            logger.warning(f"Could not read store coverage for '{var_key}': {e}")
+            logger.warning(f"Could not read store coverage for {var_key.upper()}: {e}")
             return None
 
     def _h2ds_nonnull_ends(self) -> dict[str, pd.Timestamp]:
@@ -502,7 +500,9 @@ class Compiler:
                 source_have.get("__any__", pd.DatetimeIndex([]))
             )
         except Exception as e:
-            logger.warning(f"{vkey}: hole scan failed ({e}) — skipping backfill check.")
+            logger.warning(
+                f"{vkey.upper()}: hole scan failed ({e}) — skipping backfill check."
+            )
             return None
 
         if len(fillable) == 0:
@@ -557,7 +557,7 @@ class Compiler:
             f"{_HOLE_LOOKBACK_DAYS} days of {n} variable(s) — can take minutes."
         )
         for i, (vkey, src_cov) in enumerate(self._source_coverage.items(), 1):
-            logger.info(f"[{i}/{n}] {vkey}: checking which days have data")
+            logger.info(f"[{i}/{n}] {vkey.upper()}: checking which days have data")
             h2ds_var_end = self._get_h2ds_var_end(vkey)
             var_start = (
                 h2ds_var_end + pd.Timedelta(days=1)
@@ -574,16 +574,18 @@ class Compiler:
             hole = self._fillable_hole_start(vkey, src_cov)
             if hole is not None and hole < var_start:
                 logger.info(
-                    f"{vkey}: backfilling from {hole.date()} — source has data "
+                    f"{vkey.upper()}: backfilling from {hole.date()} — source has data "
                     f"for days h2ds does not."
                 )
                 var_start = hole
 
             if var_start <= src_cov.end:
                 ranges.append(DateRange(start=var_start, end=src_cov.end))
-                compiling.append(f"{vkey} ({var_start.date()}→{src_cov.end.date()})")
+                compiling.append(
+                    f"{vkey.upper()} ({var_start.date()} → {src_cov.end.date()})"
+                )
             else:
-                up_to_date.append(vkey)
+                up_to_date.append(vkey.upper())
 
         # One summary line each instead of a line per variable.
         if up_to_date:
@@ -596,7 +598,7 @@ class Compiler:
             # Benign no-op: nothing new to compile. Signal with None so the
             # caller can skip cleanly instead of raising (a scheduled run with
             # no new source data is success, not failure).
-            logger.info(f"Checked {n} variable(s) in {elapsed:.1f}s")
+            logger.info(f"Checked {n} variable(s) in {format_duration(elapsed)}")
             return None
 
         inferred = DateRange(
@@ -606,7 +608,7 @@ class Compiler:
         logger.info(
             f"Per-variable incremental range: "
             f"{inferred.start.date()} → {inferred.end.date()} "
-            f"(found in {elapsed:.1f}s)"
+            f"(found in {format_duration(elapsed)})"
         )
         return inferred
 
@@ -682,7 +684,7 @@ class Compiler:
             else:
                 # Expected during incremental backfill: vars already up to date
                 # don't overlap the union window. Not a warning.
-                logger.debug(f"Skipping {var_key}: dates out of range.")
+                logger.debug(f"Skipping {var_key.upper()}: dates out of range.")
                 return False
         return False
 

@@ -95,8 +95,8 @@ class TestNothingToDownloadMessage:
             logger.remove(sink)
 
         text = "".join(messages)
-        assert "up to date" not in text
-        assert "WARNING|'fsle': requested 1994-01-01 to 1994-01-31" in text
+        assert "up to date" not in text.lower()
+        assert "WARNING|Requested 1994-01-01 to 1994-01-31" in text
 
 
 class TestDownloadPlanLogging:
@@ -237,7 +237,7 @@ class TestGetRepAvailabilityCaching:
 
 
 class TestWarnIfRepUpdated:
-    def test_warning_emitted_when_api_end_date_is_newer(self, dl, tmp_path):
+    def test_reported_when_api_end_date_is_newer(self, dl, tmp_path):
         import pandas as pd
 
         # Catalog shows rep data ending 2022-12-31
@@ -262,10 +262,14 @@ class TestWarnIfRepUpdated:
                 # API reports rep ending 2023-12-31 — one year newer
                 dl._warn_if_rep_updated(pd.Timestamp("2023-12-31"))
 
-        mock_logger.warning.assert_called_once()
-        msg = mock_logger.warning.call_args[0][0]
+        # INFO, not WARNING: it repeats every run until acted on. It names
+        # the run that replaces the NRT days in between.
+        mock_logger.warning.assert_not_called()
+        mock_logger.info.assert_called_once()
+        msg = mock_logger.info.call_args[0][0]
         assert "2022-12-31" in msg
         assert "2023-12-31" in msg
+        assert "--start-date 2023-01-01 --end-date 2023-12-31" in msg
 
     def test_the_catalog_consulted_is_this_downloader_s(self, dl):
         """

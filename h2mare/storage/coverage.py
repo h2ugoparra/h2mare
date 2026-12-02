@@ -77,14 +77,14 @@ def get_store_coverage(var_key: str) -> Optional[DateRange]:
     try:
         coverage = get_zarr_time_coverage(var_key)
     except Exception as e:
-        logger.warning(f"Could not read store coverage for {var_key}: {e}")
+        logger.warning(f"Could not read store coverage for {var_key.upper()}: {e}")
         _UNREADABLE_STORES[var_key] = e
         return None
 
     _UNREADABLE_STORES.pop(var_key, None)
 
     if coverage is None:
-        logger.debug(f"No existing data found for {var_key}")
+        logger.debug(f"No existing data found for {var_key.upper()}")
         return None
 
     return DateRange(start=coverage.start, end=coverage.end)
@@ -157,8 +157,8 @@ def resolve_date_range(
         if end_ts is None:
             end_ts = pd.Timestamp.now().normalize()
 
-        logger.info(
-            f"Date range in store: {store_coverage.start.date()} -> {store_coverage.end.date()}"
+        logger.debug(
+            f"Date range in store: {store_coverage.start.date()} → {store_coverage.end.date()}"
         )
 
     assert start_ts is not None and end_ts is not None

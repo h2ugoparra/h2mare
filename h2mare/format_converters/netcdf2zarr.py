@@ -48,6 +48,7 @@ from h2mare.storage.zarr_catalog import ZarrCatalog
 from h2mare.types import DateLike, DateRange, FilePeriod
 from h2mare.utils.datetime_utils import normalize_date
 from h2mare.utils.files_io import filter_raw_files, safe_move_files, safe_rmtree
+from h2mare.utils.logging import format_duration
 from h2mare.utils.paths import resolve_download_path
 from h2mare.validators import validate_file_period, validate_var_key
 
@@ -331,10 +332,14 @@ class Netcdf2Zarr(BaseConverter):
         Restricting the window is what makes it possible to re-convert one
         period from raw files already on disk, without re-downloading.
         """
+        # Every message below names its variable through the log's `var`
+        # column, so the scope is set here rather than trusted to the caller.
+        with logger.contextualize(var=self.var_key):
+            return self._run(start_date, end_date)
+
+    def _run(self, start_date: DateLike | None, end_date: DateLike | None) -> bool:
         t0 = time.perf_counter()
-        logger.info(
-            f"Initializing Netcdf -> Zarr conversion for variable key: {self.var_key.upper()}"
-        )
+        logger.debug("Converting downloaded files to Zarr")
 
         window = (
             DateRange(pd.to_datetime(start_date), pd.to_datetime(end_date))
@@ -352,9 +357,7 @@ class Netcdf2Zarr(BaseConverter):
         # Front staging is cleared per period; anything still here was left by
         # a run that died outright, and is a full copy of a period's layer.
         if clear_staging(self.var_key):
-            logger.warning(
-                f"[{self.var_key}] Removed front staging left by an interrupted run"
-            )
+            logger.warning("Removed front staging left by an interrupted run")
 
         # Trajectory-format variables (e.g. eddies) require spatial binning
         # before zarr storage — bypass the standard open_mfdataset pipeline.
@@ -362,7 +365,8 @@ class Netcdf2Zarr(BaseConverter):
             self._process_eddies(start_date, end_date)
             self.catalog.refresh(force=True)
             logger.success(
-                f"Conversion complete (trajectory) in {time.perf_counter() - t0:.1f}s"
+                "Conversion complete (trajectory) in "
+                f"{format_duration(time.perf_counter() - t0)}"
             )
             return True
 
@@ -385,20 +389,23 @@ class Netcdf2Zarr(BaseConverter):
                     f"the filenames on disk."
                 )
             logger.warning(
-                f"[{self.var_key}] Nothing to convert: no downloaded file falls "
-                f"within {window}. Raw files left in place."
+                f"Nothing to convert: no downloaded file falls within {window}. "
+                "Raw files left in place."
             )
             return False
 
         for i, (period, paths) in enumerate(file_groups.items(), 1):
-            logger.info(f"Processing period {i}/{len(file_groups)}: {period}")
+            n = len(file_groups)
+            logger.info(
+                f"Processing period {period}" + (f" ({i}/{n})" if n > 1 else "")
+            )
             self._process_period(period, paths)
 
         self.catalog.refresh(force=True)
         self._cleanup_downloads()
         logger.success(
             f"Conversion complete: {len(file_groups)} period(s) "
-            f"in {time.perf_counter() - t0:.1f}s"
+            f"in {format_duration(time.perf_counter() - t0)}"
         )
         return True
 
@@ -434,10 +441,7 @@ class Netcdf2Zarr(BaseConverter):
                 (file_map.index >= window.start) & (file_map.index <= window.end)
             ]
             if file_map.empty:
-                logger.warning(
-                    f"[{self.var_key}] No downloaded files fall within {window}"
-                )
-                return {}
+                return {}  # run() reports it
 
         if groupby == FilePeriod.YEAR:
             groups = file_map.groupby(file_map.index.year)  # type: ignore
@@ -667,14 +671,11 @@ class Netcdf2Zarr(BaseConverter):
             if start_date is None and end_date is None:
                 self._stage_eddies_to_store(self.download_root)
             else:
-                logger.debug(
-                    f"[{self.var_key}] Windowed conversion — leaving raw files "
-                    "where they are"
-                )
+                logger.debug("Windowed conversion — leaving raw files where they are")
         except Exception as e:
-            raise RuntimeError(
-                f"Failed processing data for var_key {self.var_key}"
-            ) from e
+            # The cause goes in the message: the pipeline logs this one line,
+            # and "failed processing" alone sent every reader to the traceback.
+            raise RuntimeError(f"{type(e).__name__}: {e}") from e
 
     def _stage_eddies_to_store(self, download_root: Path) -> None:
         """
@@ -701,8 +702,7 @@ class Netcdf2Zarr(BaseConverter):
         """
         if download_root.resolve() == self.store_root.resolve():
             logger.debug(
-                f"[{self.var_key}] Raw files already in the store "
-                f"({self.store_root}) — nothing to stage"
+                f"Raw files already in the store ({self.store_root}) — nothing to stage"
             )
             return
 
@@ -766,8 +766,7 @@ class Netcdf2Zarr(BaseConverter):
             ds_in = _drop_provisional_tail(ds_raw, self.var_config.source_vars)
             if any(ds_in.sizes.get(d) == 0 for d in ("time", "valid_time")):
                 logger.warning(
-                    f"[{self.var_key}] period {period}: no step with data yet — "
-                    "nothing to store."
+                    f"Period {period}: no step with data yet — nothing to store."
                 )
                 _close_all(ds_raw)
                 self._archive_raw_files(period, paths)
@@ -813,9 +812,9 @@ class Netcdf2Zarr(BaseConverter):
             self._cleanup_period_files(paths)
 
         except Exception as e:
-            raise RuntimeError(
-                f"Failed processing data for var_key {self.var_key}"
-            ) from e
+            # The cause goes in the message: the pipeline logs this one line,
+            # and "failed processing" alone sent every reader to the traceback.
+            raise RuntimeError(f"{type(e).__name__}: {e}") from e
         finally:
             # Idempotent, so the success path closing early costs nothing; this
             # is here for the failure path, which otherwise leaks the handles
@@ -854,8 +853,8 @@ class Netcdf2Zarr(BaseConverter):
             part = ds.sel(time=days[days.to_period(period) == key])
             path = self.catalog.build_file_path(part, self.date_format)
             logger.info(
-                f"[{self.var_key}] refreshing front frequency for "
-                f"{part.sizes['time']} following day(s) in {path.name}"
+                f"Refreshing front frequency for {part.sizes['time']} following "
+                f"day(s) in {path.name}"
             )
             write_append_zarr(self.var_key, chunk_dataset(part), path)
 
@@ -974,7 +973,7 @@ class Netcdf2Zarr(BaseConverter):
         ].difference(stored)
         if len(shortfall):
             logger.warning(
-                f"[{self.var_key}] period {period}: {len(shortfall)} requested day(s) "
+                f"Period {period}: {len(shortfall)} requested day(s) "
                 f"not delivered outside the written span: "
                 f"{format_date_blocks(shortfall)}. Ordinary provider lag at the "
                 f"tail; anything else is a gap `h2mare audit` will keep reporting."

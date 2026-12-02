@@ -510,7 +510,7 @@ class TestLoadAppConfig:
         messages = self._warnings_for(tmp_path, monkeypatch, typo_yaml)
 
         assert any(
-            "sst" in m and "store_roots" in m and "unrecognised" in m for m in messages
+            "SST" in m and "store_roots" in m and "unrecognised" in m for m in messages
         )
 
     def test_recognised_keys_are_not_reported(self, tmp_path, monkeypatch):

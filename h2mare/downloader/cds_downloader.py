@@ -22,6 +22,7 @@ from h2mare.storage import get_store_coverage, split_time_range
 from h2mare.types import BBox, DateLike, DateRange, FilePeriod
 from h2mare.utils.datetime_utils import normalize_date
 from h2mare.utils.labels import create_filename_label
+from h2mare.utils.logging import format_duration
 
 
 class CDSDownloader(BaseDownloader):
@@ -88,20 +89,19 @@ class CDSDownloader(BaseDownloader):
         requested_range = self._resolve_date_range(start_date, end_date)
 
         if not requested_range:
-            logger.info(f"'{self.var_key}' is already up to date — skipping.")
+            logger.info("Up to date — the last complete ERA5 month is already stored.")
             return False
-
-        logger.info(
-            f"Downloading for dates: {requested_range.start} -> {requested_range.end}\n"
-        )
 
         splits = split_time_range(requested_range, time_split)
 
         if not splits:
-            logger.info(f"'{self.var_key}' is already up to date — skipping.")
+            logger.info("Up to date — the last complete ERA5 month is already stored.")
             return False
 
-        logger.info(f"Created {len(splits)} download task(s)")
+        logger.info(
+            f"Downloading {requested_range.start.date()} → {requested_range.end.date()} "
+            f"in {len(splits)} task(s)"
+        )
         for i, dt in enumerate(splits, 1):
             logger.debug(f"  {i}. {DateRange(start=dt.start, end=dt.end)}")
 
@@ -121,7 +121,7 @@ class CDSDownloader(BaseDownloader):
         logger.success(
             f"Download complete: {len(splits)} task(s) "
             f"({requested_range.start.date()} → {requested_range.end.date()}) "
-            f"in {time.perf_counter() - t0:.1f}s"
+            f"in {format_duration(time.perf_counter() - t0)}"
         )
         return True
 
@@ -212,8 +212,8 @@ class CDSDownloader(BaseDownloader):
                 else:
                     end = now + pd.offsets.MonthEnd(-1)
 
-            logger.info(
-                f"Date range in store: {store_coverage.start.date()} -> {store_coverage.end.date()}"
+            logger.debug(
+                f"Date range in store: {store_coverage.start.date()} → {store_coverage.end.date()}"
             )
 
         # If True, means that store is up to date.
@@ -286,4 +286,4 @@ class CDSDownloader(BaseDownloader):
                 outfile
             )
         )
-        logger.success(f"Downloaded {outfile.name} to {outfile.parent}")
+        logger.info(f"Downloaded {outfile.name} to {outfile.parent}")

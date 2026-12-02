@@ -95,8 +95,15 @@ class TestMissingColumnWarning:
     """
 
     def _warnings_for(self, store, dates, variables) -> list[str]:
+        # INFO and up: a lagging *producer* is reported at INFO (it is the
+        # ordinary state of a daily run), bare missing columns at WARNING.
         messages: list[str] = []
-        sink = logger.add(messages.append, level="WARNING", format="{message}")
+        sink = logger.add(
+            messages.append,
+            level="INFO",
+            format="{message}",
+            filter=lambda r: "written as null" in r["message"],
+        )
         try:
             store.add_data(make_grid_df(dates, variables=variables))
         finally:
@@ -126,8 +133,8 @@ class TestMissingColumnWarning:
         msgs = self._warnings_for(store, [date(2021, 7, 1)], {"sst": 20.0})
 
         assert len(msgs) == 1
-        assert "['chl']" in msgs[0]
-        assert "chl_fdist" not in msgs[0]
+        assert "null: CHL —" in msgs[0]
+        assert "chl_fdist" not in msgs[0].lower()
 
     def test_shrinking_gap_does_not_warn_again(self, tmp_path):
         """Regression: the warned set was compared for equality, so a source
@@ -168,7 +175,7 @@ class TestMissingColumnWarning:
         )
 
         assert len(first) == 1
-        assert "['chl']" in first[0]
+        assert "null: CHL —" in first[0]
         assert second == []
 
 
