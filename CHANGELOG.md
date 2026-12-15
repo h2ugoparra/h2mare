@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `plot_maps` panels now end at the requested extent. Cartopy moved the limits
+  set by `set_extent` when the figure was drawn, so data covering 25–55° N was
+  drawn up to 56.65° N with an empty strip at the top, and `map_bbox` could not
+  prevent it. `plot_panel` sets the PlateCarree limits directly (#313).
 - Convert no longer stores a provider's newest day while it is still empty.
   CMEMS lists a day before filling it in; fetched in that window the day was
   written all-null, and since inferred runs start after the store's last date,

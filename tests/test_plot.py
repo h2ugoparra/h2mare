@@ -455,3 +455,48 @@ class TestNoNotebookOnlyImportsAtModuleScope:
 
         src = inspect.getsource(animate_vars)
         assert "from IPython.display import" in src
+
+
+# ---------------------------------------------------------------------------
+# plot_panel — map extent
+# ---------------------------------------------------------------------------
+
+
+class TestPlotPanelExtent:
+    """The drawn panel covers exactly the requested extent (#313).
+
+    Cartopy moves the limits set by ``set_extent`` when the figure is drawn,
+    so the check runs after ``fig.canvas.draw()``. The Natural Earth layers
+    are stubbed out: they do not change the limits, and drawing them would
+    download the shapefiles.
+    """
+
+    @pytest.mark.parametrize(
+        "extent",
+        [
+            (-40.0, 0.0, 25.0, 55.0),
+            (-10.0, 0.0, 30.0, 40.0),
+            (100.0, 160.0, -50.0, 10.0),
+        ],
+    )
+    def test_limits_match_the_extent_after_drawing(self, extent, monkeypatch):
+        import matplotlib.pyplot as plt
+        import numpy as np
+        from cartopy.mpl.geoaxes import GeoAxes
+
+        from h2mare.utils.plot import make_axes, plot_panel
+
+        monkeypatch.setattr(GeoAxes, "add_feature", lambda self, *a, **k: None)
+        fig, axes = make_axes(1, map_extent=extent)
+        ax = axes[0]
+        xmin, xmax, ymin, ymax = extent
+        lon = np.linspace(xmin, xmax, 5)
+        lat = np.linspace(ymin, ymax, 4)
+        grid = np.ones((lat.size, lon.size))
+        try:
+            plot_panel(ax, lon, lat, grid, title="", extent=extent, vmin=0.0, vmax=2.0)
+            fig.canvas.draw()
+            assert ax.get_xlim() == pytest.approx((xmin, xmax))
+            assert ax.get_ylim() == pytest.approx((ymin, ymax))
+        finally:
+            plt.close(fig)

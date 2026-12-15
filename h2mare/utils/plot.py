@@ -210,7 +210,12 @@ def plot_panel(
     vmax: float,
     cmap: str = "turbo",
 ):
-    ax.set_extent(extent)
+    # Set the limits directly: cartopy moves the limits of ``set_extent`` when
+    # the figure is drawn (55° N became 56.65° N, #313). ``make_axes`` always
+    # creates PlateCarree axes, whose limits are plain lon/lat.
+    xmin, xmax, ymin, ymax = extent
+    ax.set_xlim(xmin, xmax)
+    ax.set_ylim(ymin, ymax)
 
     ax.add_feature(cfeature.COASTLINE, linewidth=0.4)
     ax.add_feature(cfeature.BORDERS, linestyle=":", linewidth=0.4)
