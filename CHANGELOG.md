@@ -7,7 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `plot_maps(ocean_color=...)`: the colour painted over the sea, `"lightblue"` as
+  before; `None` leaves it unpainted, so a cell with no value no longer looks like
+  open ocean.
+- `plot_maps(mask_col=..., mask_label=...)`: cells where every row was masked are
+  drawn grey under the data, with a legend entry. Aggregate the mask with the
+  values (`aggregate_by_space_time`) so each cell holds its masked share.
+
+### Deprecated
+
+- `plot_maps(data_bbox=...)`. The data is already loaded, so it only set the map
+  extent; pass `map_bbox`. Until removal it is used as `map_bbox` when that is not
+  given. `ParquetPlotter.spatial_maps` keeps `data_bbox` as the filter it is there,
+  and uses it as the map extent when `map_bbox` is not given, as before.
+
 ### Fixed
+
+- `plot_maps` panels now end at the requested extent. Cartopy's `set_extent` moved
+  the top limit once the figure was drawn on wide domains (25–55° N over 40° of
+  longitude ended at 56.65° N), leaving an empty strip that `map_bbox` could not
+  remove. Panels now set their lon/lat limits directly.
 
 - Convert no longer stores a provider's newest day while it is still empty.
   CMEMS lists a day before filling it in; fetched in that window the day was

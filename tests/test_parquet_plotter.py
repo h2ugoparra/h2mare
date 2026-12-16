@@ -355,6 +355,26 @@ class TestSpatialMaps:
         assert kwargs["cmap"] == "viridis"
         assert kwargs["agg_by"] == "season"
 
+    def test_data_bbox_becomes_the_map_extent(self, loaded_indexer):
+        plotter = ParquetPlotter(loaded_indexer)
+        bbox = (-10.0, 30.0, 0.0, 40.0)
+        with patch("h2mare.storage.parquet_plotter.plot_maps") as mock_plot_maps:
+            plotter.spatial_maps("sst", data_bbox=bbox)
+        _, kwargs = mock_plot_maps.call_args
+        assert kwargs["map_bbox"] == bbox
+        assert "data_bbox" not in kwargs  # deprecated in plot_maps
+
+    def test_map_bbox_is_passed_through(self, loaded_indexer):
+        plotter = ParquetPlotter(loaded_indexer)
+        with patch("h2mare.storage.parquet_plotter.plot_maps") as mock_plot_maps:
+            plotter.spatial_maps(
+                "sst",
+                data_bbox=(-10.0, 30.0, 0.0, 40.0),
+                map_bbox=(-20.0, 20.0, 10.0, 50.0),
+            )
+        _, kwargs = mock_plot_maps.call_args
+        assert kwargs["map_bbox"] == (-20.0, 20.0, 10.0, 50.0)
+
     def test_title_forwarded_as_main_title(self, loaded_indexer):
         plotter = ParquetPlotter(loaded_indexer)
         with patch("h2mare.storage.parquet_plotter.plot_maps") as mock_plot_maps:

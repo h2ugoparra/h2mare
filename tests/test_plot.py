@@ -164,7 +164,7 @@ class TestPlotMapsAutoDerive:
         assert save.exists()
 
     def test_explicit_bbox_used(self, tmp_path):
-        """Explicit data_bbox overrides data-derived extent."""
+        """Explicit map_bbox overrides data-derived extent."""
         from h2mare.utils.plot import plot_maps
 
         df = _timed_df()
@@ -174,7 +174,7 @@ class TestPlotMapsAutoDerive:
             "sst",
             agg_by="month",
             time_col="time",
-            data_bbox=(-15.0, 25.0, 5.0, 45.0),
+            map_bbox=(-15.0, 25.0, 5.0, 45.0),
             save_path=save,
         )
         assert save.exists()
@@ -455,3 +455,143 @@ class TestNoNotebookOnlyImportsAtModuleScope:
 
         src = inspect.getsource(animate_vars)
         assert "from IPython.display import" in src
+
+
+# ---------------------------------------------------------------------------
+# plot_maps — extent, ocean colour, masked cells, data_bbox deprecation
+# ---------------------------------------------------------------------------
+
+
+def _drawn_figure(monkeypatch, **kwargs):
+    """Run plot_maps without saving, then draw and return the figure it made."""
+    import matplotlib.pyplot as plt
+
+    from h2mare.utils.plot import plot_maps
+
+    plt.close("all")
+    monkeypatch.setattr(plt, "show", lambda *a, **k: None)
+    df = kwargs.pop("df", None)
+    plot_maps(_timed_df() if df is None else df, "sst", agg_by="month", **kwargs)
+    fig = plt.gcf()
+    fig.canvas.draw()  # cartopy only moved the limits at draw time
+    return fig
+
+
+def _map_axes(fig):
+    from cartopy.mpl.geoaxes import GeoAxes
+
+    return [ax for ax in fig.axes if isinstance(ax, GeoAxes)]
+
+
+def _feature_names(ax):
+    from cartopy.mpl.feature_artist import FeatureArtist
+
+    return {fa._feature.name for fa in ax.findobj(FeatureArtist)}
+
+
+def _wide_df() -> pl.DataFrame:
+    """One month on a 40° x 30° grid: wide enough for cartopy's set_extent to
+    stretch the top after drawing (to 56.65° N for 25–55° N); a small domain isn't."""
+    return pl.DataFrame(
+        [
+            {
+                "time": date(2020, 1, 15),
+                "lon": float(lon),
+                "lat": float(lat),
+                "sst": 20.0,
+            }
+            for lon in range(-40, 1, 5)
+            for lat in range(25, 56, 5)
+        ]
+    ).with_columns(pl.col("time").cast(pl.Date))
+
+
+class TestPlotMapsExtent:
+    def test_panels_keep_the_map_bbox_after_drawing(self, monkeypatch):
+        fig = _drawn_figure(monkeypatch, map_bbox=(-40.0, 25.0, 0.0, 55.0))
+        for ax in _map_axes(fig):
+            assert ax.get_xlim() == pytest.approx((-40.0, 0.0))
+            assert ax.get_ylim() == pytest.approx((25.0, 55.0))
+
+    def test_panels_keep_the_data_extent_after_drawing(self, monkeypatch):
+        fig = _drawn_figure(monkeypatch, df=_wide_df())
+        for ax in _map_axes(fig):
+            assert ax.get_ylim() == pytest.approx((25.0, 55.0))
+
+
+class TestPlotMapsOceanColor:
+    def test_ocean_is_drawn_light_blue_by_default(self, monkeypatch):
+        fig = _drawn_figure(monkeypatch)
+        assert all("ocean" in _feature_names(ax) for ax in _map_axes(fig))
+
+    def test_ocean_color_none_leaves_the_ocean_undrawn(self, monkeypatch):
+        fig = _drawn_figure(monkeypatch, ocean_color=None)
+        for ax in _map_axes(fig):
+            assert "ocean" not in _feature_names(ax)
+            assert "land" in _feature_names(ax)
+
+
+def _masked_df() -> pl.DataFrame:
+    """_timed_df plus a 'masked' share: 1.0 at lat 40 (every row), 0.5 at lat 35."""
+    return _timed_df().with_columns(
+        masked=pl.when(pl.col("lat") == 40.0)
+        .then(1.0)
+        .when(pl.col("lat") == 35.0)
+        .then(0.5)
+        .otherwise(0.0),
+        sst=pl.when(pl.col("lat") == 40.0).then(None).otherwise(pl.col("sst")),
+    )
+
+
+class TestPlotMapsMask:
+    def test_only_fully_masked_cells_are_drawn_as_masked(self, monkeypatch):
+        import numpy as np
+        from matplotlib.collections import QuadMesh
+
+        fig = _drawn_figure(monkeypatch, df=_masked_df(), mask_col="masked")
+        for ax in _map_axes(fig):
+            meshes = ax.findobj(QuadMesh)
+            assert len(meshes) == 2  # mask layer under the data layer
+            mask_cells = np.ma.masked_invalid(meshes[0].get_array()).count()
+            assert mask_cells == 3  # the three cells at lat 40, not the 0.5 ones
+
+    def test_mask_gets_a_legend_entry(self, monkeypatch):
+        fig = _drawn_figure(
+            monkeypatch,
+            df=_masked_df(),
+            mask_col="masked",
+            mask_label="Outside the AOA",
+        )
+        labels = [t.get_text() for lg in fig.legends for t in lg.get_texts()]
+        assert labels == ["Outside the AOA"]
+
+    def test_no_mask_layer_or_legend_without_mask_col(self, monkeypatch):
+        from matplotlib.collections import QuadMesh
+
+        fig = _drawn_figure(monkeypatch)
+        assert all(len(ax.findobj(QuadMesh)) == 1 for ax in _map_axes(fig))
+        assert fig.legends == []
+
+    def test_missing_mask_col_raises(self):
+        from h2mare.utils.plot import plot_maps
+
+        with pytest.raises(ValueError, match="nope"):
+            plot_maps(_timed_df(), "sst", agg_by="month", mask_col="nope")
+
+
+class TestPlotMapsDataBboxDeprecated:
+    def test_data_bbox_warns_and_sets_the_map_extent(self, monkeypatch):
+        with pytest.warns(DeprecationWarning, match="map_bbox"):
+            fig = _drawn_figure(monkeypatch, data_bbox=(-40.0, 25.0, 0.0, 55.0))
+        for ax in _map_axes(fig):
+            assert ax.get_ylim() == pytest.approx((25.0, 55.0))
+
+    def test_map_bbox_wins_over_data_bbox(self, monkeypatch):
+        with pytest.warns(DeprecationWarning):
+            fig = _drawn_figure(
+                monkeypatch,
+                data_bbox=(-12.0, 28.0, 2.0, 42.0),
+                map_bbox=(-40.0, 25.0, 0.0, 55.0),
+            )
+        for ax in _map_axes(fig):
+            assert ax.get_ylim() == pytest.approx((25.0, 55.0))
