@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-16
+
 ### Added
 
 - `plot_maps(ocean_color=...)`: the colour painted over the sea, `"lightblue"` as
@@ -15,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `plot_maps(mask_col=..., mask_label=...)`: cells where every row was masked are
   drawn grey under the data, with a legend entry. Aggregate the mask with the
   values (`aggregate_by_space_time`) so each cell holds its masked share.
+
+### Changed
+
+- Pipeline log messages are fewer and clearer: conversion errors carry their
+  cause, AVISO parallel downloads log each finished file and a heartbeat every
+  10 minutes, and every logged duration reads as h/m/s ("4h 17m 14s").
 
 ### Deprecated
 
@@ -30,6 +38,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longitude ended at 56.65° N), leaving an empty strip that `map_bbox` could not
   remove. Panels now set their lon/lat limits directly.
 
+- `h2mare run` stops before downloading anything when the store root of a
+  selected variable (or of h2ds, when compile or parquet will run) is missing.
+  A disconnected store drive used to cost hours of downloads before every
+  convert failed.
+- Compile logs its progress while working out the date range to compile; with no
+  dates given the step could run for many minutes with nothing in the log.
 - Convert no longer stores a provider's newest day while it is still empty.
   CMEMS lists a day before filling it in; fetched in that window the day was
   written all-null, and since inferred runs start after the store's last date,
@@ -879,6 +893,7 @@ anyone running 0.3.x or earlier should upgrade.
 - Numerous correctness fixes in the fronts processor, FSLE processing
   (bbox handling), extraction (NaN coordinates), and Parquet schema unioning.
 
+[0.11.0]: https://github.com/h2ugoparra/h2mare/compare/v0.10.4...v0.11.0
 [0.10.4]: https://github.com/h2ugoparra/h2mare/compare/v0.10.3...v0.10.4
 [0.10.3]: https://github.com/h2ugoparra/h2mare/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/h2ugoparra/h2mare/compare/v0.10.1...v0.10.2
