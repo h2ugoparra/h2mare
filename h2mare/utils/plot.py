@@ -4,6 +4,7 @@ plot functions
 
 import calendar
 import math
+import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Literal, Optional
@@ -30,6 +31,8 @@ try:
     import cartopy.feature as cfeature
     import matplotlib.pyplot as plt
     import plotly.express as px
+    from matplotlib.colors import ListedColormap
+    from matplotlib.patches import Patch
 except ImportError as e:
     raise ImportError(
         f"h2mare's plotting needs the viz extra "
@@ -40,6 +43,7 @@ except ImportError as e:
 _PANEL_WIDTH = 3.0  # inches per panel column
 _WSPACE = -0.15  # fractional horizontal gap between panels
 _HSPACE = 0.20  # fractional vertical gap between panels (must fit panel titles)
+_MASK_COLOR = "#bdbdbd"  # cells plot_maps(mask_col=...) marks as masked
 
 
 # --------------------------------
@@ -61,6 +65,9 @@ def plot_maps(
     main_title: Optional[str] = None,
     legend_title: Optional[str] = None,
     save_path: Optional[str | Path] = None,
+    ocean_color: Optional[str] = "lightblue",
+    mask_col: Optional[str] = None,
+    mask_label: str = "Masked",
 ) -> None:
     """Plots monthly or seasonal maps.
 
@@ -74,27 +81,37 @@ def plot_maps(
             column when it is not already present in *df*. Defaults to None.
         vminmax (tuple[int | float, int | float], optional): Variable min and max.
             Defaults to None, inferring from data.
-        data_bbox (tuple[float, float, float, float], optional): Data geographic extent
-            (xmin, ymin, xmax, ymax). Used to derive the map extent when *map_bbox* is
-            not provided. Defaults to None, inferring from data.
+        data_bbox (tuple[float, float, float, float], optional): Deprecated: the data
+            is already loaded, so this only set the map extent. Use *map_bbox*; until
+            removal it is used as *map_bbox* when that is not given.
         map_bbox (tuple[float, float, float, float], optional): Map display extent
             (xmin, ymin, xmax, ymax). Controls the visible region on each panel.
-            Defaults to None, falling back to *data_bbox* or the inferred data extent.
+            Defaults to None, using the extent of the data.
         grid_shape (tuple[int, int], optional): ``(nrows, ncols)`` grid layout passed to
             ``make_axes``. Defaults to None (auto).
         main_title (str, optional): Plot main title. Defaults to None.
         legend_title (str, optional): Legend title. Defaults to None; falls back to
             ``short_name`` in config.yaml, then to ``var_name``.
         save_path (Path, optional): Path to save plot. Defaults to None (show plot).
+        ocean_color (str, optional): Colour painted over the sea under the data.
+            Defaults to "lightblue"; None leaves the sea unpainted, so a cell with no
+            value is not mistaken for open ocean.
+        mask_col (str, optional): Column with the share of each cell's rows that were
+            masked (or a boolean). Cells where it is 1 (every row masked) are drawn
+            in grey under the data, with a legend entry. Aggregate it alongside
+            var_name, e.g. with ``aggregate_by_space_time``. Defaults to None.
+        mask_label (str): Legend label for the masked cells. Defaults to "Masked".
 
     Raises:
-        ValueError: if df is empty, var_name is missing, or the group column cannot
-            be derived.
+        ValueError: if df is empty, var_name or mask_col is missing, or the group
+            column cannot be derived.
     """
     if df.is_empty():
         raise ValueError("No data after aggregation.")
 
     validate_columns(df, var_name)
+    if mask_col is not None:
+        validate_columns(df, mask_col)
 
     # Derive group column from time_col when not already present
     if agg_by not in df.columns:
@@ -119,18 +136,21 @@ def plot_maps(
             )
 
     if data_bbox is not None:
-        xmin, ymin, xmax, ymax = data_bbox
-    else:
-        metadata = BBox.from_dataframe(df, lon_col=lon_col, lat_col=lat_col)
-        xmin = float(metadata.xmin)
-        xmax = float(metadata.xmax)
-        ymin = float(metadata.ymin)
-        ymax = float(metadata.ymax)
+        warnings.warn(
+            "plot_maps(data_bbox=...) is deprecated: the data is already loaded, so "
+            "it only set the map extent. Pass map_bbox instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        if map_bbox is None:
+            map_bbox = data_bbox
 
     if map_bbox is not None:
         map_xmin, map_ymin, map_xmax, map_ymax = map_bbox
     else:
-        map_xmin, map_ymin, map_xmax, map_ymax = xmin, ymin, xmax, ymax
+        metadata = BBox.from_dataframe(df, lon_col=lon_col, lat_col=lat_col)
+        map_xmin, map_xmax = float(metadata.xmin), float(metadata.xmax)
+        map_ymin, map_ymax = float(metadata.ymin), float(metadata.ymax)
 
     if vminmax is not None:
         vmin, vmax = vminmax
@@ -157,6 +177,10 @@ def plot_maps(
 
     for ax, (group, subdf) in zip(axes, groups.items()):
         lon, lat, grid = df_to_grid(subdf, var_name, lon_col=lon_col, lat_col=lat_col)
+        mask = None
+        if mask_col is not None:
+            _, _, share = df_to_grid(subdf, mask_col, lon_col=lon_col, lat_col=lat_col)
+            mask = np.nan_to_num(share.astype(float)) >= 1
 
         title = calendar.month_abbr[group] if isinstance(group, int) else str(group)
 
@@ -170,6 +194,8 @@ def plot_maps(
             vmin=vmin,
             vmax=vmax,
             cmap=cmap,
+            ocean_color=ocean_color,
+            mask=mask,
         )
 
         meshes.append(mesh)
@@ -190,6 +216,14 @@ def plot_maps(
     )
     cbar.set_label(legend_label)
 
+    if mask_col is not None:
+        fig.legend(
+            handles=[Patch(facecolor=_MASK_COLOR, label=mask_label)],
+            loc="upper right",
+            frameon=False,
+            fontsize=8,
+        )
+
     if save_path:
         save_path = Path(save_path) if isinstance(save_path, str) else save_path
         plt.savefig(save_path, dpi=300, bbox_inches="tight")
@@ -209,13 +243,24 @@ def plot_panel(
     vmin: float,
     vmax: float,
     cmap: str = "turbo",
+    ocean_color: Optional[str] = "lightblue",
+    mask: Optional[np.ndarray] = None,
 ):
-    ax.set_extent(extent)
-
     ax.add_feature(cfeature.COASTLINE, linewidth=0.4)
     ax.add_feature(cfeature.BORDERS, linestyle=":", linewidth=0.4)
     ax.add_feature(cfeature.LAND, facecolor="lightgray", alpha=0.5)
-    ax.add_feature(cfeature.OCEAN, facecolor="lightblue")
+    if ocean_color is not None:
+        ax.add_feature(cfeature.OCEAN, facecolor=ocean_color)
+
+    if mask is not None:
+        ax.pcolormesh(
+            lon,
+            lat,
+            np.where(mask, 1.0, np.nan),
+            shading="auto",
+            cmap=ListedColormap([_MASK_COLOR]),
+            transform=ccrs.PlateCarree(),
+        )
 
     mesh = ax.pcolormesh(
         lon,
@@ -227,6 +272,13 @@ def plot_panel(
         vmax=vmax,
         transform=ccrs.PlateCarree(),
     )
+
+    # Not ax.set_extent: once the figure is drawn cartopy moves its limits on wide
+    # domains (25–55° N over 40° of longitude ends at 56.65° N). make_axes builds
+    # PlateCarree axes, so the limits are plain lon/lat.
+    xmin, xmax, ymin, ymax = extent
+    ax.set_xlim(xmin, xmax)
+    ax.set_ylim(ymin, ymax)
 
     ax.set_title(title, fontsize=8)
     return mesh
