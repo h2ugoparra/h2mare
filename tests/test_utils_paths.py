@@ -39,6 +39,20 @@ class TestResolveDownloadPath:
         )
         assert result == missing.resolve()
 
+    def test_missing_path_warned_once(self, tmp_path):
+        """Every component resolving the path re-checks it; one warning is enough."""
+        from loguru import logger
+
+        missing = tmp_path / "warned_once"
+        messages: list[str] = []
+        sink = logger.add(messages.append, level="WARNING", format="{message}")
+        try:
+            for _ in range(3):
+                resolve_store_path(_VAR_CONFIG, store_root=missing)
+        finally:
+            logger.remove(sink)
+        assert sum("warned_once" in m for m in messages) == 1
+
     def test_warn_if_missing_false_skips_check(self, tmp_path):
         missing = tmp_path / "does_not_exist"
         result = resolve_download_path(

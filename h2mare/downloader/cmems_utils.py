@@ -63,7 +63,7 @@ def get_dataset_time_range(dataset_id: str) -> tuple[pd.Timestamp, pd.Timestamp]
     # Parse time bounds
     tmin, tmax = _parse_time_values(time_info, dataset_id)
 
-    logger.info(f"Dataset '{dataset_id}' coverage: {tmin.date()} -> {tmax.date()}")
+    logger.debug(f"Dataset '{dataset_id}' coverage: {tmin.date()} → {tmax.date()}")
 
     return tmin, tmax
 

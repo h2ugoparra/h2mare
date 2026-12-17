@@ -26,6 +26,7 @@ from h2mare.storage.parquet_indexer import ParquetIndexer
 from h2mare.types import DateLike, DateRange, FilePeriod
 from h2mare.utils.datetime_utils import end_of_day
 from h2mare.utils.files_io import mirror_tree
+from h2mare.utils.logging import format_duration
 from h2mare.validators import validate_file_period
 
 # How far behind the parquet end the incremental backfill looks for "holes"
@@ -259,10 +260,7 @@ class Zarr2Parquet(BaseConverter):
         # running or where it writes. Deliberately not repeated on the closing
         # line, which reports the outcome instead.
         t0 = time.perf_counter()
-        logger.info(
-            f"Zarr → Parquet conversion for '{self.var_key.upper()}' "
-            f"→ {self.parquet_root}"
-        )
+        logger.info(f"Zarr → Parquet conversion → {self.parquet_root}")
 
         # Mode 1 — add-var: reprocess the full Zarr range so the overlap resolver
         # can JOIN the new columns into every partition.
@@ -339,13 +337,11 @@ class Zarr2Parquet(BaseConverter):
 
         elapsed = time.perf_counter() - t0
         if ok:
-            logger.success(
-                f"Conversion complete for '{self.var_key.upper()}' in {elapsed:.1f}s."
-            )
+            logger.success(f"Parquet conversion complete in {format_duration(elapsed)}")
         else:
             logger.warning(
-                f"Conversion for '{self.var_key.upper()}' finished with errors in "
-                f"{elapsed:.1f}s — see messages above."
+                f"Parquet conversion finished with errors in "
+                f"{format_duration(elapsed)} — see messages above."
             )
         return ok
 
@@ -406,8 +402,7 @@ class Zarr2Parquet(BaseConverter):
                 self.indexer.add_data(ddf_new)
             except Exception as e:
                 logger.opt(exception=True).error(
-                    f"Failed to convert '{self.var_key}' "
-                    f"for {dt_ini.date()} → {dt_end.date()}: {e}"
+                    f"Failed to convert {dt_ini.date()} → {dt_end.date()}: {e}"
                 )
                 _failed = True
             finally:
@@ -517,18 +512,18 @@ class Zarr2Parquet(BaseConverter):
                     window_start = min(window_start, fillable[0])
                 else:
                     logger.debug(
-                        f"{vkey}: null days from {pd.Timestamp(hole).date()} match "
+                        f"{vkey.upper()}: null days from {pd.Timestamp(hole).date()} match "
                         "source gaps in the Zarr — nothing to backfill there."
                     )
 
             if window_start > window_end:
-                logger.debug(f"{vkey}: parquet up to date, no backfill.")
+                logger.debug(f"{vkey.upper()}: parquet up to date, no backfill.")
                 continue
 
             cols = self.app_config.variables[vkey].compiled_vars or []
             groups[(window_start, window_end)].update(cols)
             logger.debug(
-                f"{vkey}: backfill {window_start.date()} → {window_end.date()} ({cols})"
+                f"{vkey.upper()}: backfill {window_start.date()} → {window_end.date()} ({cols})"
             )
 
         return [(DateRange(s, e), cols) for (s, e), cols in groups.items()]
@@ -698,13 +693,10 @@ class Zarr2Parquet(BaseConverter):
 
         if start > end:
             logger.info(
-                f"Parquet store for '{self.var_key}' is already up to date "
-                f"(inferred start {start.date()} > zarr end {end.date()})."
+                f"Parquet store is up to date (inferred start {start.date()} > "
+                f"zarr end {end.date()})."
             )
             return None
 
-        logger.debug(
-            f"Inferred Parquet range for '{self.var_key}': "
-            f"{start.date()} → {end.date()}"
-        )
+        logger.debug(f"Inferred Parquet range: {start.date()} → {end.date()}")
         return DateRange(start, end)

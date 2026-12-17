@@ -41,6 +41,23 @@ def get_zarr_time_coverage(var_key: str) -> DateRange | None:
     return catalog.get_time_coverage()
 
 
+def _warn_unreadable(unreadable: list[tuple[str, Exception]]) -> None:
+    """
+    One warning for every file a non-null scan could not open.
+
+    Per file, a store whose drive dropped mid-run logged a line for each of
+    its years (105 on 2026-11-28), each repeating the path in its error text.
+    """
+    if not unreadable:
+        return
+    path, err = unreadable[0]
+    more = f" and {len(unreadable) - 1} more" if len(unreadable) > 1 else ""
+    logger.warning(
+        f"Non-null scan skipped {len(unreadable)} unreadable file(s): "
+        f"{Path(path).name}{more}. First error: {type(err).__name__}: {err}"
+    )
+
+
 class ZarrCatalog:
     """
     Facade over one variable's Zarr store: what it holds and how to read it.
@@ -279,6 +296,7 @@ class ZarrCatalog:
         )
         remaining = set(var_names)
         result: dict[str, pd.Timestamp] = {}
+        unreadable: list[tuple[str, Exception]] = []
 
         for _, row in files.iterrows():
             if not remaining:
@@ -290,7 +308,7 @@ class ZarrCatalog:
             try:
                 ds = xr.open_zarr(row["path"], consolidated=False)
             except Exception as e:
-                logger.warning(f"Could not open {row['path']} for non-null scan: {e}")
+                unreadable.append((str(row["path"]), e))
                 continue
             try:
                 if "time" not in ds.coords:
@@ -326,6 +344,7 @@ class ZarrCatalog:
             finally:
                 ds.close()
 
+        _warn_unreadable(unreadable)
         return result
 
     def get_vars_nonnull_end(self, var_names: Sequence[str]) -> dict[str, pd.Timestamp]:
@@ -452,6 +471,7 @@ class ZarrCatalog:
             ]
 
         found: dict[str, list[pd.DatetimeIndex]] = {}
+        unreadable: list[tuple[str, Exception]] = []
         for _, row in rows.iterrows():
             if var_names is not None:
                 file_vars = _variables_list(row.get("variables"))
@@ -460,7 +480,7 @@ class ZarrCatalog:
             try:
                 ds = xr.open_zarr(row["path"], consolidated=False)
             except Exception as e:
-                logger.warning(f"Could not open {row['path']} for non-null scan: {e}")
+                unreadable.append((str(row["path"]), e))
                 continue
             try:
                 if "time" not in ds.coords:
@@ -503,6 +523,7 @@ class ZarrCatalog:
             finally:
                 ds.close()
 
+        _warn_unreadable(unreadable)
         return {
             name: pd.DatetimeIndex(np.concatenate([p.values for p in parts]))
             .unique()

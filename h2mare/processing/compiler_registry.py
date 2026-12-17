@@ -67,8 +67,8 @@ def _open_or_warn(
         )
     except FileNotFoundError:
         logger.warning(
-            f"No data for {var_key} during "
-            f"{date_range.start.date()}–{date_range.end.date()} — skipping."
+            f"No data for {date_range.start.date()} → {date_range.end.date()} "
+            "— skipping."
         )
         return None
 
@@ -326,7 +326,7 @@ def _reduce_hourly_in_slabs(
     covered = _covered_range(ds, date_range)
     if covered is None:
         logger.warning(
-            f"[{var_key}] store holds nothing within {date_range} — skipping. "
+            f"Store holds nothing within {date_range} — skipping. "
             "Ordinary provider lag at the tail; the variable catches up on the "
             "next compile."
         )
@@ -611,7 +611,7 @@ def compile_default(
         # Debug, not info: the line below already reports the reduction, and
         # which one it was matters when reading back a surprising number, not
         # once per chunk during a run.
-        logger.debug(f"[{var_key}] unregistered hourly store — plain daily mean")
+        logger.debug("Unregistered hourly store — plain daily mean")
         ds = _reduce_hourly_in_slabs(
             catalog,
             var_key,

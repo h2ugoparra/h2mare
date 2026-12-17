@@ -281,6 +281,24 @@ class BBox:
     def __repr__(self) -> str:
         return f"BBox(xmin={self.xmin}, ymin={self.ymin}, xmax={self.xmax}, ymax={self.ymax})"
 
+    def __str__(self) -> str:
+        """
+        File-name style for messages: ``80W-10E-0N-70N``.
+
+        Same shape as :meth:`to_label`, which rounds to whole degrees for file
+        names; this keeps up to two decimals, so a small study area does not
+        print as a point.
+        """
+
+        def fmt(v: float, neg: str, pos: str) -> str:
+            num = f"{abs(v):.2f}".rstrip("0").rstrip(".")
+            return f"{num}{neg if v < 0 else pos}"
+
+        return (
+            f"{fmt(self.xmin, 'W', 'E')}-{fmt(self.xmax, 'W', 'E')}-"
+            f"{fmt(self.ymin, 'S', 'N')}-{fmt(self.ymax, 'S', 'N')}"
+        )
+
     def to_tuple(self) -> tuple[float, float, float, float]:
         """Convert to tuple (xmin, ymin, xmax, ymax)."""
         return (self.xmin, self.ymin, self.xmax, self.ymax)

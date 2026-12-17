@@ -497,7 +497,8 @@ class ParquetPlotter:
             data_bbox: Spatial data filter (xmin, ymin, xmax, ymax). Subsets the parquet data
                 before aggregation. Defaults to full dataset extent.
             map_bbox: Map display bounds (xmin, ymin, xmax, ymax). Controls the visible
-                region on each panel. Defaults to the extent of the loaded data.
+                region on each panel. Defaults to ``data_bbox``, then to the extent of
+                the loaded data.
             grid_shape: Grid layout as ``(nrows, ncols)``. Defaults to ``(6, 2)`` for
                 monthly and ``(2, 2)`` for seasonal maps. Figsize is derived automatically
                 from the map extent so there are no blank spaces between rows.
@@ -523,8 +524,7 @@ class ParquetPlotter:
             lat_col=lat_col,
             vminmax=vminmax,
             cmap=cmap,
-            data_bbox=data_bbox,
-            map_bbox=map_bbox,
+            map_bbox=map_bbox if map_bbox is not None else data_bbox,
             grid_shape=grid_shape,
             main_title=title,
             legend_title=legend_title,

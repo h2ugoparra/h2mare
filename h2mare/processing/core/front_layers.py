@@ -51,6 +51,7 @@ from tenacity import (
 
 from h2mare.models import FrontLayerSpec
 from h2mare.processing.core import fronts as _boa
+from h2mare.utils.logging import format_duration
 from h2mare.utils.parallel import resolve_n_workers
 from h2mare.utils.spatial import haversine_min_distance_kdtree
 
@@ -362,7 +363,8 @@ def read_retrying(fn: Callable[[], _T], what: str) -> _T:
         exc = state.outcome.exception()
         logger.warning(
             f"reading {what}: attempt {state.attempt_number} failed "
-            f"({type(exc).__name__}: {exc}); retrying in {state.next_action.sleep:.0f}s"
+            f"({type(exc).__name__}: {exc}); retrying in "
+            f"{format_duration(state.next_action.sleep)}"
         )
 
     for attempt in Retrying(
@@ -392,9 +394,7 @@ def store_mask_reader(catalog: Any, owner: str) -> MaskReader:
         try:
             ds = catalog.open_dataset(start_date=start, end_date=end, variables=[var])
         except (FileNotFoundError, KeyError, ValueError) as e:
-            logger.debug(
-                f"[{owner}] no stored {var} for {start.date()}..{end.date()}: {e}"
-            )
+            logger.debug(f"No stored {var} for {start.date()} → {end.date()}: {e}")
             return None
         try:
             if var not in ds.data_vars or ds.sizes.get("time", 0) == 0:
@@ -467,7 +467,7 @@ def _seed(
         return 0
     if tuple(stored.shape[1:]) != tuple(shape):
         logger.warning(
-            f"[{owner}] stored {mask_var} is on a {stored.shape[1:]} grid, not "
+            f"Stored {mask_var} is on a {stored.shape[1:]} grid, not "
             f"{shape}; not seeding the frequency from it"
         )
         return 0
@@ -511,7 +511,7 @@ def _layer(
 
     n_workers = resolve_n_workers(spec.n_workers, DEFAULT_N_WORKERS, f"{owner}/{name}")
     logger.info(
-        f"[{owner}] front layers {name}: {len(times)} day(s), {n_workers} workers, "
+        f"Front layers {name}_*: {len(times)} day(s), {n_workers} workers, "
         f"{seeded} stored day(s) of history"
     )
     params = _params(spec)
@@ -558,9 +558,9 @@ def _layer(
                     encoding={v: {"chunks": chunks} for v in block.data_vars},
                 )
                 staged = True
-    logger.success(
-        f"[{owner}] front layers {name}: {len(times)} day(s) in "
-        f"{time.perf_counter() - t0:.1f}s"
+    logger.info(
+        f"Front layers {name}_*: {len(times)} day(s) in "
+        f"{format_duration(time.perf_counter() - t0)}"
     )
 
     layers = xr.open_zarr(stage, consolidated=False)

@@ -12,6 +12,20 @@ from loguru import logger
 from h2mare.config import get_settings
 from h2mare.models import KeyVarConfigEntry
 
+# Paths already reported missing. Every component that resolves a variable's
+# path re-checks it, which logged the same warning up to six times per variable
+# in one run.
+_WARNED_MISSING: set[Path] = set()
+
+
+def _warn_missing_once(path: Path) -> None:
+    if path in _WARNED_MISSING:
+        return
+    _WARNED_MISSING.add(path)
+    logger.warning(
+        f"Store directory does not exist: {path}. Will be created when data is added."
+    )
+
 
 def resolve_download_path(
     var_config: KeyVarConfigEntry,
@@ -27,10 +41,7 @@ def resolve_download_path(
     path = path.resolve()
 
     if warn_if_missing and not path.exists():
-        logger.warning(
-            f"Store directory does not exist: {path}. "
-            f"Will be created when data is added."
-        )
+        _warn_missing_once(path)
 
     return path
 
@@ -130,10 +141,7 @@ def resolve_store_path(
     path = path.resolve()
 
     if warn_if_missing and not path.exists():
-        logger.warning(
-            f"Store directory does not exist: {path}. "
-            f"Will be created when data is added."
-        )
+        _warn_missing_once(path)
 
     return path
 

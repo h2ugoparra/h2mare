@@ -135,7 +135,9 @@ def backfill_file(
         if missing:
             raise ValueError(f"{path.name} does not hold {missing}")
         print(f"  {path.name}: {ds.sizes.get('time', 0)} day(s)")
-        out = apply_front_layers(ds[_needed(specs)], specs, var_key, read_masks)
+        # The layer messages name their variable through the `var` column only.
+        with logger.contextualize(var=var_key):
+            out = apply_front_layers(ds[_needed(specs)], specs, var_key, read_masks)
         names = [v for n, s in specs.items() for v in s.output_names(n)]
         layers = out[names]
     finally:
