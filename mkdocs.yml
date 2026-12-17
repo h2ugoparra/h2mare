@@ -7,6 +7,8 @@ repo_name: h2ugoparra/h2mare
 
 theme:
   name: material
+  logo: assets/logo-mark.svg
+  favicon: assets/favicon.png
   palette:
     - scheme: default
       primary: teal
