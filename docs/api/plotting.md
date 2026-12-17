@@ -37,13 +37,15 @@ plot_maps(
     lon_col="lon",
     lat_col="lat",
     vminmax=None,
-    data_bbox=None,
     map_bbox=None,
     grid_shape=None,
     cmap="turbo",
     main_title=None,
     legend_title=None,
     save_path=None,
+    ocean_color="lightblue",
+    mask_col=None,
+    mask_label="Masked",
 )
 ```
 
@@ -60,16 +62,30 @@ present.
 | `time_col` | Datetime column used to derive the group column when absent. Defaults to `"time"` |
 | `lon_col` / `lat_col` | Coordinate columns. Default `"lon"` / `"lat"` |
 | `vminmax` | Fixed `(vmin, vmax)` for the colorbar. Defaults to the data range |
-| `data_bbox` | `(xmin, ymin, xmax, ymax)` data extent. Defaults to inferred from data |
-| `map_bbox` | Visible region per panel. Defaults to `data_bbox` or the inferred extent |
+| `map_bbox` | `(xmin, ymin, xmax, ymax)` visible region per panel. Defaults to the extent of the data |
 | `grid_shape` | `(nrows, ncols)` layout override. Defaults to auto |
 | `cmap` | Matplotlib colormap. Defaults to `"turbo"` |
 | `main_title` | Figure title |
 | `legend_title` | Colorbar label. Defaults to the variable `short_name` from config, then `var_name` |
 | `save_path` | Path to save the figure. If `None`, shown interactively |
+| `ocean_color` | Colour painted over the sea under the data. Defaults to `"lightblue"`; `None` leaves it unpainted, so a cell with no value is not mistaken for open ocean |
+| `mask_col` | Column with the share of each cell's rows that were masked (or a boolean). Cells where it is 1 are drawn grey under the data, with a legend entry |
+| `mask_label` | Legend label for the masked cells. Defaults to `"Masked"` |
+| `data_bbox` | Deprecated: the data is already loaded, so it only set the map extent. Used as `map_bbox` when that is not given, with a `DeprecationWarning` |
 
-Raises `ValueError` if `df` is empty, `var_name` is missing, or the group column
-cannot be derived.
+Raises `ValueError` if `df` is empty, `var_name` or `mask_col` is missing, or the
+group column cannot be derived.
+
+To mark masked cells, aggregate the mask with the values, so each cell holds the
+share of its rows that were masked; a cell is drawn masked only when all were:
+
+```python
+from h2mare.storage.parquet_helpers import aggregate_by_space_time
+
+df = aggregate_by_space_time(lf, ["pred", "outside"], agg_by="season").collect()
+plot_maps(df, "pred", agg_by="season", ocean_color=None,
+          mask_col="outside", mask_label="Outside the area of applicability")
+```
 
 ---
 

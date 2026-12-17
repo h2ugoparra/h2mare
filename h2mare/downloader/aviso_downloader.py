@@ -4,7 +4,7 @@ import json
 import os
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from ftplib import FTP, error_perm
 from pathlib import Path
 from typing import Optional
@@ -17,12 +17,16 @@ from h2mare.config import AppConfig
 from h2mare.downloader.base import BaseDownloader
 from h2mare.storage.coverage import resolve_date_range
 from h2mare.types import DateLike, DateRange, FTPDownloadTask
+from h2mare.utils.logging import format_duration
 
 # Seconds a single socket operation may block — not a cap on the transfer. A
 # slow link that still delivers bytes never trips it; a dead one that delivers
 # none used to hang the run indefinitely, since the retry below only fires on
 # an exception.
 FTP_TIMEOUT_S = 120
+
+# A parallel download that finishes no file for this long logs a progress line.
+_HEARTBEAT_S = 600
 
 
 def _download_to_part(
@@ -501,7 +505,7 @@ class AVISODownloader(BaseDownloader):
             _download_to_part(local_path, self.ftp, path, file_size)
 
         self._retry_call(_attempt, max_attempts=3, wait_min=10, wait_max=60)
-        logger.success(f"Downloaded {path.split('/')[-1]} to {local_path}")
+        logger.info(f"Downloaded {path.split('/')[-1]} to {local_path}")
 
     def download_parallel(
         self,
@@ -527,6 +531,8 @@ class AVISODownloader(BaseDownloader):
         def download_single(
             path: str, dataset_id: str = dataset_id, output_dir: Path = output_dir
         ):
+            t_file = time.perf_counter()
+
             # Each retry creates a fresh FTP connection — safe without reconnect logic.
             def _attempt() -> None:
                 ftp = self.connect_ftp()
@@ -548,18 +554,41 @@ class AVISODownloader(BaseDownloader):
                         pass
 
             self._retry_call(_attempt, max_attempts=3, wait_min=10, wait_max=60)
-            return path
+            return time.perf_counter() - t_file
 
+        # Logged from this thread, not the workers: worker threads do not
+        # inherit the `var` scope. A transfer can stall for hours, so a pool
+        # that finishes nothing for _HEARTBEAT_S says so rather than going
+        # silent until the last file lands.
         failed: list[str] = []
+        n, n_done = len(paths), 0
+        t0 = time.perf_counter()
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             futures = {executor.submit(download_single, path): path for path in paths}
-            for future in as_completed(futures):
-                path = futures[future]
-                try:
-                    future.result()
-                except Exception as e:
-                    logger.error(f"❌ Failed to download {path}: {e}")
-                    failed.append(path)
+            pending = set(futures)
+            while pending:
+                done, pending = wait(
+                    pending, timeout=_HEARTBEAT_S, return_when=FIRST_COMPLETED
+                )
+                if not done:
+                    logger.info(
+                        f"Still downloading: {n_done}/{n} file(s) done, "
+                        f"{format_duration(time.perf_counter() - t0)} elapsed"
+                    )
+                    continue
+                for future in done:
+                    path = futures[future]
+                    n_done += 1
+                    try:
+                        took = future.result()
+                    except Exception as e:
+                        logger.error(f"[{n_done}/{n}] Failed to download {path}: {e}")
+                        failed.append(path)
+                    else:
+                        logger.info(
+                            f"[{n_done}/{n}] Downloaded {path.split('/')[-1]} "
+                            f"in {format_duration(took)}"
+                        )
         return failed
 
     def run(
@@ -598,7 +627,7 @@ class AVISODownloader(BaseDownloader):
             self.var_key, start=start_date, end=end_date
         )
         if requested_range is None:
-            logger.info(f"'{self.var_key}' is already up to date — skipping.")
+            logger.info("Up to date — skipping.")
             return False
 
         tasks = self._create_download_tasks(requested_range)
@@ -673,7 +702,7 @@ class AVISODownloader(BaseDownloader):
                 try:
                     self.download_file(task.filepath, dest)
                 except Exception as e:
-                    logger.error(f"❌ Failed to download {task.filepath}: {e}")
+                    logger.error(f"Failed to download {task.filepath}: {e}")
                     failed.append(task.filepath)
 
         # The FTP connection is *not* closed here: this object stays usable
@@ -700,6 +729,6 @@ class AVISODownloader(BaseDownloader):
         logger.success(
             f"Download complete: {requested}/{requested} file(s) "
             f"({len(rep_paths)} REP + {len(nrt_paths)} NRT) "
-            f"in {time.perf_counter() - t0:.1f}s"
+            f"in {format_duration(time.perf_counter() - t0)}"
         )
         return True

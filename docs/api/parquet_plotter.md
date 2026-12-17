@@ -117,7 +117,7 @@ by their number of days.
 | `agg_by` | `"month"` (12 panels) or `"season"` (4 panels) |
 | `dates` | Date range or list for filtering. Defaults to full dataset |
 | `data_bbox` | Spatial filter applied before aggregation |
-| `map_bbox` | Visible region on each panel. Defaults to extent of loaded data |
+| `map_bbox` | Visible region on each panel. Defaults to `data_bbox`, then to the extent of the loaded data |
 | `grid_shape` | Panel layout `(nrows, ncols)`. Defaults to `(6, 2)` monthly, `(2, 2)` seasonal; the figure size follows the map extent |
 | `vminmax` | Fixed `(vmin, vmax)` for the colorbar. Defaults to data range |
 | `cmap` | Matplotlib colormap name. Defaults to `"turbo"` |

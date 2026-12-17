@@ -34,8 +34,28 @@ LOG_FILE_FORMAT = (
     "{time:YYYY-MM-DD HH:mm:ss.SSS} | {level: <8} | {extra[var]: <13} | {message}"
 )
 
+# Console format: the file's `var` column, plus loguru's source location for
+# interactive debugging. Without the column a message on screen would not say
+# which variable it belongs to, since messages no longer repeat it themselves.
+LOG_CONSOLE_FORMAT = (
+    "<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | <level>{level: <8}</level> | "
+    "<magenta>{extra[var]: <13}</magenta> | "
+    "<cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - "
+    "<level>{message}</level>"
+)
+
 # Third-party loggers that flood the logs at INFO.
 _NOISY_LOGGERS = ("urllib3.connectionpool",)
+
+# Third-party messages logged above their worth, as (logger prefix, message
+# prefix, level). copernicusmarine announces the dataset version and part on
+# every request, and warns whenever a requested box reaches past the dataset's
+# outermost cell centres — which a global or edge-of-grid bbox always does, and
+# which only means the request is clipped to the data there is.
+_DEMOTED_MESSAGES = (
+    ("copernicusmarine", "Selected dataset ", "DEBUG"),
+    ("copernicusmarine", "Some of your subset selection", "INFO"),
+)
 
 # Third-party loggers that print to the console themselves *and* propagate to
 # root — once root is intercepted, every record would appear twice. Their own
@@ -44,6 +64,42 @@ _NOISY_LOGGERS = ("urllib3.connectionpool",)
 _SELF_PRINTING_LOGGERS = ("copernicusmarine", "arcosparse")
 
 _configured = False
+
+
+def _upper_var(record) -> None:
+    """Show var_keys upper-case (`SST`, `H2DS`) wherever the `var` column is."""
+    record["extra"]["var"] = str(record["extra"].get("var", "-")).upper()
+
+
+def _use_var_console() -> None:
+    """
+    Swap loguru's default console handler for one that shows the `var` column.
+
+    Only the default handler is replaced: if it is already gone, someone set up
+    their own console sink (a notebook, a wrapper) and it is left alone.
+    """
+    try:
+        logger.remove(0)
+    except ValueError:
+        return
+    logger.add(sys.stderr, format=LOG_CONSOLE_FORMAT)
+
+
+def format_duration(seconds: float) -> str:
+    """
+    Format an elapsed time for a log message: ``42.3s``, ``4m 05s``, ``4h 17m 14s``.
+
+    Under a minute keeps a decimal, since short steps are where it matters;
+    above, whole seconds.
+    """
+    if seconds < 60:
+        return f"{seconds:.1f}s"
+    total = round(seconds)
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return f"{hours}h {minutes:02d}m {secs:02d}s"
+    return f"{minutes}m {secs:02d}s"
 
 
 def _drop_self_printing_handlers() -> None:
@@ -63,6 +119,11 @@ class _InterceptHandler(_stdlib_logging.Handler):
             level = logger.level(record.levelname).name
         except ValueError:
             level = record.levelno
+        message = record.getMessage()
+        for name, prefix, demoted in _DEMOTED_MESSAGES:
+            if record.name.startswith(name) and message.startswith(prefix):
+                level = demoted
+                break
 
         # Walk back to the caller outside the stdlib logging machinery so
         # loguru reports the real origin, not this handler.
@@ -71,9 +132,7 @@ class _InterceptHandler(_stdlib_logging.Handler):
             frame = frame.f_back
             depth += 1
 
-        logger.opt(depth=depth, exception=record.exc_info).log(
-            level, record.getMessage()
-        )
+        logger.opt(depth=depth, exception=record.exc_info).log(level, message)
 
 
 def add_file_logger(
@@ -146,7 +205,7 @@ def configure_logging(
 
     # Default for the file format's `var` column when no contextualize() scope
     # is active.
-    logger.configure(extra={"var": "-"})
+    logger.configure(extra={"var": "-"}, patcher=_upper_var)
 
     file_sink_err: OSError | None = None
     try:
@@ -168,6 +227,8 @@ def configure_logging(
             logger.remove(0)  # loguru's default stderr handler
         except ValueError:
             pass
+    else:
+        _use_var_console()
 
     if not file_sink_ok:
         logger.warning(
@@ -221,7 +282,8 @@ def configure_extraction_logging(
 
     # Default for the file format's `var` column (configure_logging may not
     # have run in an analysis session).
-    logger.configure(extra={"var": "-"})
+    logger.configure(extra={"var": "-"}, patcher=_upper_var)
+    _use_var_console()
 
     try:
         sink_id = add_file_logger(
@@ -245,16 +307,7 @@ def log_time(func):
         start_time = time.perf_counter()
         result = func(*args, **kwargs)
         elapsed = time.perf_counter() - start_time
-        if elapsed < 60:
-            logger.info(
-                f"Function '{func.__name__}' took {elapsed:.4f} secs to complete."
-            )
-        else:
-            minutes = int(elapsed // 60)
-            seconds = elapsed % 60
-            logger.info(
-                f"Function '{func.__name__}' took {minutes} min {seconds:.1f} secs to complete."
-            )
+        logger.info(f"{func.__name__} took {format_duration(elapsed)}")
         return result
 
     return wrapper

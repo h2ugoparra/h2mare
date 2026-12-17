@@ -95,7 +95,7 @@ class PipelineManager:
         if unregistered:
             for var_key, source in unregistered.items():
                 logger.error(
-                    f"No downloader registered for source '{source}' (variable '{var_key}'). "
+                    f"No downloader registered for source '{source}' (variable {var_key.upper()}). "
                     f"Registered sources: {sorted(self.registry)}."
                 )
             return False
@@ -104,12 +104,14 @@ class PipelineManager:
             for root, var_keys in missing.items():
                 logger.error(
                     f"Store root {root} does not exist (needed by: "
-                    f"{', '.join(var_keys)}). Is the drive connected? Create the "
+                    f"{', '.join(v.upper() for v in var_keys)}). Is the drive connected? Create the "
                     f"directory first if this is a new store."
                 )
             return False
 
-        _failed = False
+        # What failed, upper-case, for the closing line: a run that fails
+        # several variables should say which without a scroll back.
+        _failed: list[str] = []
 
         for var_key in variables:
             if var_key in SYSTEM_VAR_KEYS:
@@ -117,17 +119,19 @@ class PipelineManager:
 
             var_config = self.app_config.variables.get(var_key)
             if not var_config:
-                logger.warning(f"⚠️ Variable '{var_key}' not found in config. Skipping.")
-                _failed = True
+                logger.warning(
+                    f"Variable {var_key.upper()} not found in config. Skipping."
+                )
+                _failed.append(var_key.upper())
                 continue
 
             DownloaderClass = self.registry.get(var_config.source)
             if DownloaderClass is None:
                 logger.warning(
-                    f"⚠️ No downloader registered for source '{var_config.source}' "
-                    f"(variable '{var_key}'). Skipping."
+                    f"No downloader registered for source '{var_config.source}' "
+                    f"(variable {var_key.upper()}). Skipping."
                 )
-                _failed = True
+                _failed.append(var_key.upper())
                 continue
 
             # Everything this variable logs — download and convert, including
@@ -146,10 +150,8 @@ class PipelineManager:
                         end_date=self.end_date,
                     )
                 except Exception as e:
-                    logger.opt(exception=True).error(
-                        f"Download failed for '{var_key}': {e}"
-                    )
-                    _failed = True
+                    logger.opt(exception=True).error(f"Download failed: {e}")
+                    _failed.append(var_key.upper())
                     continue
                 finally:
                     # One downloader per variable, so its connection dies with
@@ -167,10 +169,8 @@ class PipelineManager:
                         store_root=self._store_dir(var_config),
                     ).run()
                 except Exception as e:
-                    logger.opt(exception=True).error(
-                        f"Processing failed for '{var_key}': {e}"
-                    )
-                    _failed = True
+                    logger.opt(exception=True).error(f"Conversion failed: {e}")
+                    _failed.append(var_key.upper())
 
         if not self.no_compile and not self.no_convert and not self.dry_run:
             from h2mare.processing.compiler import Compiler
@@ -186,7 +186,7 @@ class PipelineManager:
                     )
             except Exception as e:
                 logger.opt(exception=True).error(f"Compile step failed: {e}")
-                _failed = True
+                _failed.append("compile")
 
         _skip_parquet = (
             self.no_parquet or self.no_compile or self.no_convert or self.dry_run
@@ -209,12 +209,15 @@ class PipelineManager:
                         converter.sync_data(remote_root=self.parquet_backup_dir)
             except Exception as e:
                 logger.opt(exception=True).error(f"Parquet conversion step failed: {e}")
-                _failed = True
+                _failed.append("parquet")
 
         self._cleanup_empty_download_dirs()
 
         if _failed:
-            logger.warning("Pipeline finished with errors — see messages above.")
+            logger.warning(
+                f"Pipeline finished with errors ({', '.join(_failed)}) — "
+                "see messages above."
+            )
         elif self.dry_run:
             logger.success("Dry run complete — no data written.")
         else:

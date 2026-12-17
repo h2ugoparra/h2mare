@@ -24,6 +24,7 @@ from h2mare.storage.xarray_helpers import (
     snap_grid_coords,
 )
 from h2mare.types import BBox
+from h2mare.utils.logging import format_duration
 
 
 def _read_root_attrs(path: Path) -> dict:
@@ -135,7 +136,7 @@ def write_append_zarr(
         finally:
             ds.close()
         shutil.move(str(tmp_path), str(path))
-        logger.success(f"Saved in {time.perf_counter() - t0:.1f}s")
+        logger.info(f"Saved in {format_duration(time.perf_counter() - t0)}")
 
 
 def _restore_orphaned_backup(path: Path) -> None:
@@ -341,7 +342,7 @@ def _repack_store(path: Path, overflow: dict[str, tuple[float, float]]) -> None:
         gc.collect()
 
     _swap_into_place(tmp_path, path)
-    logger.success(f"Repacked {path.name} in {time.perf_counter() - t0:.1f}s")
+    logger.info(f"Repacked {path.name} in {format_duration(time.perf_counter() - t0)}")
 
 
 def _append_data(var_key: str, ds_new: xr.Dataset, path: Path) -> None:
@@ -408,7 +409,7 @@ def _append_data(var_key: str, ds_new: xr.Dataset, path: Path) -> None:
     gc.collect()
 
     _swap_into_place(tmp_path, path)
-    logger.success(f"Saved in {time.perf_counter() - t0:.1f}s")
+    logger.info(f"Saved in {format_duration(time.perf_counter() - t0)}")
     return None
 
 
@@ -699,7 +700,7 @@ def _try_append_fast_path(ds_new: xr.Dataset, path: Path) -> bool:
         logger.warning(f"Post-append verification failed for {path.name} — rewriting.")
         return False
 
-    logger.success(f"Appended in {time.perf_counter() - t0:.1f}s")
+    logger.info(f"Appended in {format_duration(time.perf_counter() - t0)}")
     return True
 
 

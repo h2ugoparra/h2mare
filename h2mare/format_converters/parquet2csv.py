@@ -47,7 +47,7 @@ def convert_parquet_to_csv(
 
     fmt = {"day": "%Y-%m-%d", "month": "%Y-%m", "year": "%Y"}[freq]
 
-    logger.info(f"Converting parquet to {freq} CSV files: {start_date} -> {end_date}")
+    logger.info(f"Converting parquet to {freq} CSV files: {start_date} → {end_date}")
 
     lf = pl.scan_parquet(parquet_root, missing_columns="insert")
     cols_to_drop = [c for c in ("year", "month") if c in lf.collect_schema().names()]

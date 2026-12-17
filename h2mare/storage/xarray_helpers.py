@@ -143,7 +143,7 @@ def _log_chunk_layout(ds: xr.Dataset, layout: str, time_dim: str = "time") -> No
     for c in chunk_shape.values():
         n_cells *= c
     mb = n_cells * da.dtype.itemsize / 1024**2
-    logger.info(
+    logger.debug(
         f"chunk_dataset: layout='{layout}' chunk {chunk_shape} "
         f"~{mb:.2f} MB ({da.dtype}, e.g. '{rep}')"
     )
@@ -365,7 +365,7 @@ def nearest_depth(depths, level: float, owner: str, name: str) -> float:
         if abs(axis[i] - level) > end_gap and key not in _depth_warned:
             _depth_warned.add(key)
             logger.warning(
-                f"[{owner}] {name}: {level:g} m is past the store's depth axis "
+                f"{owner.upper()} {name}: {level:g} m is past the store's depth axis "
                 f"({axis[0]:g}..{axis[-1]:g} m), so it is read from the "
                 f"{axis[i]:g} m level, {abs(axis[i] - level):g} m away, while "
                 f"still named for {level:g} m. Check the requested levels "
@@ -511,7 +511,7 @@ def snap_grid_coords(ds: xr.Dataset, decimals: int = GRID_COORD_DECIMALS) -> xr.
             # rather than silently corrupt a finer grid than we assumed.
             logger.warning(
                 f"snap_grid_coords: rounding '{name}' to {decimals} dp would merge "
-                f"distinct cells ({rounded.size} -> {np.unique(rounded).size}); "
+                f"distinct cells ({rounded.size} → {np.unique(rounded).size}); "
                 "leaving it unchanged."
             )
             continue

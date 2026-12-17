@@ -13,6 +13,7 @@ from tenacity import Retrying, stop_after_attempt, wait_exponential
 from h2mare.config import AppConfig, get_settings
 from h2mare.types import DateRange
 from h2mare.utils.files_io import prune_empty_dirs
+from h2mare.utils.logging import format_duration
 from h2mare.utils.paths import resolve_store_path
 from h2mare.validators import validate_var_key
 
@@ -48,8 +49,8 @@ class BaseDownloader(ABC):
         self.download_dir = download_dir / self.var_config.local_folder
         self.download_dir.mkdir(parents=True, exist_ok=True)
 
-        logger.info(
-            f"Initialized {type(self).__name__} for '{var_key}' "
+        logger.debug(
+            f"Initialized {type(self).__name__} "
             f"(store={self.store_root}, download={self.download_dir})"
         )
 
@@ -64,11 +65,13 @@ class BaseDownloader(ABC):
 
     def _warn_if_rep_updated(self, api_rep_end: pd.Timestamp) -> None:
         """
-        Warn when the rep dataset's end date (from the API/FTP) has advanced
+        Report when the rep dataset's end date (from the API/FTP) has advanced
         beyond the end date currently recorded in the local catalog.
 
-        This signals that new reprocessed data has been published and will be
-        downloaded on the next pipeline run.
+        An inferred run only fetches past the store's end, so the days already
+        stored from NRT stay NRT until a run is given that window explicitly —
+        the message names the command. INFO, not WARNING: it repeats every run
+        until acted on, and nothing is wrong with the store meanwhile.
         """
         from h2mare.storage.zarr_catalog import ZarrCatalog
 
@@ -88,7 +91,7 @@ class BaseDownloader(ABC):
         except FileNotFoundError:
             return
         except Exception as e:
-            logger.debug(f"Could not check rep catalog for '{self.var_key}': {e}")
+            logger.debug(f"Could not check rep catalog for {self.var_key.upper()}: {e}")
             return
 
         if df.empty or "dataset" not in df.columns:
@@ -103,11 +106,12 @@ class BaseDownloader(ABC):
 
         has_nrt = getattr(self.var_config, "dataset_id_nrt", None) is not None
         if api_rep_end > catalog_rep_end and has_nrt:
-            logger.warning(
-                f"{self.var_key.upper()}: REP dataset end date advanced "
-                f"from {catalog_rep_end.date()} (catalog) "
-                f"to {api_rep_end.date()} (API) — "
-                "new reprocessed data is available."
+            first_new = (catalog_rep_end + pd.Timedelta(days=1)).date()
+            logger.info(
+                f"Reprocessed (REP) data now reaches {api_rep_end.date()}; the "
+                f"store holds REP to {catalog_rep_end.date()}. To replace the NRT "
+                f"days in between: uv run h2mare run -v {self.var_key} "
+                f"--start-date {first_new} --end-date {api_rep_end.date()}"
             )
 
     def _log_nothing_to_download(
@@ -128,15 +132,12 @@ class BaseDownloader(ABC):
             max(rep_avail.end, nrt_avail.end) if nrt_avail else rep_avail.end
         )
         if requested.start > published_end:
-            logger.info(
-                f"'{self.var_key}' is already up to date — skipping "
-                f"(nothing published after {published_end.date()})."
-            )
+            logger.info(f"Up to date — nothing published after {published_end.date()}.")
             return
 
         coverage = f"REP {rep_avail}" + (f", NRT {nrt_avail}" if nrt_avail else "")
         logger.warning(
-            f"'{self.var_key}': requested {requested} is outside the published "
+            f"Requested {requested} is outside the published "
             f"coverage ({coverage}) — nothing to download."
         )
 
@@ -154,14 +155,16 @@ class BaseDownloader(ABC):
         Logs a warning before each sleep so the user can see what failed and when
         the next attempt will run. After max_attempts, re-raises the last exception.
         """
-        label = f"{type(self).__name__}[{self.var_key}]"
+        # Named in the message, not left to the `var` column: retries run in
+        # download worker threads, which do not inherit the contextualize scope.
+        label = f"{type(self).__name__}[{self.var_key.upper()}]"
 
         def _before_sleep(retry_state) -> None:
             exc = retry_state.outcome.exception()
             wait = retry_state.next_action.sleep
             logger.warning(
                 f"{label}: attempt {retry_state.attempt_number} failed "
-                f"({type(exc).__name__}: {exc}). Retrying in {wait:.0f}s."
+                f"({type(exc).__name__}: {exc}). Retrying in {format_duration(wait)}."
             )
 
         for attempt in Retrying(
