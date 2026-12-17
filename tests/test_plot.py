@@ -12,6 +12,23 @@ matplotlib.use("Agg")
 cartopy = pytest.importorskip("cartopy", reason="cartopy not installed")
 
 
+@pytest.fixture(autouse=True)
+def _no_natural_earth_download(monkeypatch):
+    """Draw the Natural Earth layers without their shapefiles.
+
+    ``plot_maps`` adds ``cfeature.COASTLINE/BORDERS/LAND/OCEAN``, which
+    download from naturalearth.s3.amazonaws.com the first time a figure is
+    drawn, so these tests failed offline or where the host refuses the
+    request (#321). Each layer still gets its ``FeatureArtist``; only its
+    geometry is empty. No test here checks the coastlines themselves.
+    """
+    import cartopy.feature as cfeature
+
+    monkeypatch.setattr(
+        cfeature.NaturalEarthFeature, "geometries", lambda self: iter(())
+    )
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
