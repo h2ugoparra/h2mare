@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.11.0] - 2026-12-16
+## [0.11.0] - 2026-12-17
+
+### Security
+
+- Locked `semver` 3.0.4 → 3.2.2 (ReDoS on crafted version strings; pulled in by
+  `copernicusmarine`), and the dev-only `tornado` 6.6 → 6.6.2 and `filelock`
+  4.2.9 → 4.6.1. Only `uv.lock` changes: installs from PyPI resolve their own
+  versions and were not pinned to the affected ones.
 
 ### Added
 
