@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/h2ugoparra/h2mare/main/docs/assets/logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/h2ugoparra/h2mare/main/docs/assets/logo.svg" alt="h2mare" width="320">
+  </picture>
+</p>
+
 # H2MARE - Geospatial Processing for Climate and Ocean Data
 
 ![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)
