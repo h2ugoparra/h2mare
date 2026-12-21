@@ -12,6 +12,22 @@ matplotlib.use("Agg")
 cartopy = pytest.importorskip("cartopy", reason="cartopy not installed")
 
 
+@pytest.fixture(autouse=True)
+def _no_natural_earth_download(monkeypatch):
+    """Coastline, borders, land and ocean come from Natural Earth shapefiles that cartopy
+    downloads on first draw, so drawn-figure tests failed offline or where the host refuses
+    the request (#321). One small in-memory polygon stands in: the tests check panel limits,
+    layers and colours, not the coastline shapes."""
+    from cartopy.feature import NaturalEarthFeature
+    from shapely.geometry import box
+
+    monkeypatch.setattr(
+        NaturalEarthFeature,
+        "geometries",
+        lambda self: iter([box(-6.0, 31.0, -4.0, 33.0)]),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
