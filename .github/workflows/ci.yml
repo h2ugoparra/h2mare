@@ -117,15 +117,17 @@ jobs:
           PY
 
   # The floor (3.11) is covered by `quality`; this covers the rest of the range
-  # pyproject advertises. Not a required check — it exists so a break on a newer
-  # interpreter is visible on the PR rather than at release time.
+  # pyproject advertises. "tests (3.12)" and "tests (3.13)" are required checks
+  # on dev and main, matched by name: renaming the job or dropping one of those
+  # versions leaves branch protection waiting on a check that never reports, so
+  # update protection in the same change. "tests (3.14)" is informational only.
   tests-matrix:
     name: tests (${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.13"]
+        python-version: ["3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
